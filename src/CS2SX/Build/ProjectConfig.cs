@@ -65,6 +65,13 @@ public sealed class ProjectConfig
 
         [JsonPropertyName("sources")]
         public List<string> Sources { get; set; } = new();
+
+        /// <summary>
+        /// Libraries to link against (-l flags), without the "lib" prefix, e.g.
+        /// ["z", "png16"] for the devkitPro portlibs zlib and libpng.
+        /// </summary>
+        [JsonPropertyName("libs")]
+        public List<string> Libs { get; set; } = new();
     }
 
     private static readonly JsonSerializerOptions s_opts = new()

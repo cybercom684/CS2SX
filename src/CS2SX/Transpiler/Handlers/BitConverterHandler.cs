@@ -94,8 +94,8 @@ public sealed class BitConverterHandler : InvocationHandlerBase
                 var iVar = ctx.NextTmp("bci");
                 var offVar = ctx.NextTmp("bco");
                 ctx.WriteLine($"int {offVar} = 0;");
-                ctx.WriteLine($"for (int {iVar} = 0; {iVar} < (int)({lenExpr}) && {offVar} < (int)sizeof({buf}) - 3; {iVar}++)");
-                ctx.WriteLine($"    {offVar} += snprintf({buf} + {offVar}, sizeof({buf}) - {offVar}, \"{(args.Count > 1 ? "%02X-" : "%02X")}\", {arr}[{iVar}]);");
+                ctx.WriteLine($"for (int {iVar} = 0; {iVar} < (int)({lenExpr}) && {offVar} < (int)CS2SX_STRBUF_SIZE - 3; {iVar}++)");
+                ctx.WriteLine($"    {offVar} += snprintf({buf} + {offVar}, CS2SX_STRBUF_SIZE - {offVar}, \"{(args.Count > 1 ? "%02X-" : "%02X")}\", {arr}[{iVar}]);");
                 // Remove trailing dash if format has dashes
                 ctx.WriteLine($"if ({offVar} > 0 && {buf}[{offVar}-1] == '-') {buf}[{offVar}-1] = '\\0';");
                 result = buf;

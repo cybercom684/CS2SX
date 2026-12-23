@@ -226,6 +226,23 @@ public sealed class StringMethodHandler : InvocationHandlerBase
     {
         if (inv.ArgumentList.Arguments.Count != 2 || ctx.SemanticModel == null) return null;
         var coll = ctx.SemanticModel.GetTypeInfo(inv.ArgumentList.Arguments[1].Expression).Type;
+        // HashSet, Queue (front first), Stack (top first), IOrderedEnumerable, a string:
+        // walked like .NET enumerates them; texts joined by pointer (no length limit).
+        if (coll is INamedTypeSymbol { Name: "HashSet" or "Queue" or "Stack" or "IOrderedEnumerable" } or INamedTypeSymbol { SpecialType: SpecialType.System_String }
+            || (coll is IArrayTypeSymbol or INamedTypeSymbol { TypeArguments.Length: 1 }
+                && coll is not INamedTypeSymbol { Name: "List" or "IEnumerable" or "IList" or "IReadOnlyList" or "ICollection" or "IReadOnlyCollection" }
+                && coll is not IArrayTypeSymbol))
+        {
+            var src = ctx.NextTmp("jsrc");
+            if (CollectionModel.Iterate(coll, src) is { } it)
+            {
+                var elemCs = TranspilerContext.FormatTypeSymbol(it.Elem);
+                var (jSpec, jCode) = FormatArg.Adapt(elemCs, TypeRegistry.FormatSpecifier(TypeRegistry.MapType(elemCs)), it.Item("_ji"));
+                if (elemCs == "string") jSpec = "%s";
+                var jItem = jSpec == "%s" ? jCode : "(const char*)CS2SX_Format(_cs2sx_next_buf(), \"" + jSpec + "\", " + jCode + ")";
+                return $"({{ __auto_type {src} = ({ArgAt(args, 1)}); int _jn = {it.Count}; CS2SX_JOIN_PTRS({ArgAt(args, 0)}, _jn, {jItem}); }})";
+            }
+        }
         ITypeSymbol? elem = coll switch
         {
             IArrayTypeSymbol a => a.ElementType,
@@ -249,7 +266,16 @@ public sealed class StringMethodHandler : InvocationHandlerBase
             _ => (null, null),
         };
         if (spec == null) return null;
+        // Texts (objects' ToString, struct names): joined by pointer, not through the
+        // 48-character buffer of CS2SX_JOIN_EACH.
         bool array = coll is IArrayTypeSymbol;
+        if (spec == "%s")
+        {
+            var atS = array ? "_jl[_ji]" : "_jl->data[_ji]";
+            var countS = array ? "CS2SX_ArrLen(_jl)" : "(_jl ? _jl->count : 0)";
+            return $"({{ __auto_type _jl = ({ArgAt(args, 1)}); int _jn = {countS}; "
+                 + $"CS2SX_JOIN_PTRS({ArgAt(args, 0)}, _jn, {item!.Replace("(X)", "(" + atS + ")")}); }})";
+        }
         var at = array ? "_jl[_ji]" : "_jl->data[_ji]";
         var count = array ? "CS2SX_ArrLen(_jl)" : "(_jl ? _jl->count : 0)";
         return $"({{ __auto_type _jl = ({ArgAt(args, 1)}); int _jn = {count}; "
@@ -325,6 +351,10 @@ public sealed class StringMethodHandler : InvocationHandlerBase
             "ToString" when NumberFormat(inv, mem, ctx) is { } fmt
                 => FormatArg.WithFormat(recvType, fmt, receiver)?.Code ?? receiver,
             "ToString" => BuildToString(mem.Expression, receiver, recvType, ctx),
+            // s.Contains('x'): a char (also a char variable) — its position, not a text
+            "Contains" when inv.ArgumentList.Arguments.Count >= 1
+                && ctx.SemanticModel?.GetTypeInfo(inv.ArgumentList.Arguments[0].Expression).Type?.SpecialType == SpecialType.System_Char
+                => "(String_IndexOfChar(" + receiver + ", " + ArgAt(args, 0) + ") >= 0)",
             "Contains" => "String_Contains(" + receiver + ", " + ArgAt(args, 0) + ")",
             "StartsWith" => "String_StartsWith(" + receiver + ", " + ArgAt(args, 0) + ")",
             "EndsWith" => "String_EndsWith(" + receiver + ", " + ArgAt(args, 0) + ")",
@@ -597,7 +627,7 @@ public sealed class StringMethodHandler : InvocationHandlerBase
         var fmt = string.Concat(Enumerable.Repeat("%s", args.Count));
         var buf = ctx.NextStringBuf();
         ctx.Out.WriteLine(ctx.Tab
-            + "snprintf(" + buf + ", sizeof(" + buf + "), \""
+            + "snprintf(" + buf + ", CS2SX_STRBUF_SIZE, \""
             + fmt + "\", " + string.Join(", ", args) + ");");
         return buf;
     }
@@ -644,6 +674,7 @@ public sealed class StringMethodHandler : InvocationHandlerBase
                             spec = MapFormatSpecifier(fmtSpec, baseSpec);
                         else
                             (spec, code) = FormatArg.Adapt(TypeInferrer.InferCSharpType(argExpr, ctx), spec, code);
+                        (spec, code) = FormatArg.Align(spec, code, FormatArg.AlignmentOf(inner));
                         sb.Append(spec);
                         outArgs.Add(code);
                     }

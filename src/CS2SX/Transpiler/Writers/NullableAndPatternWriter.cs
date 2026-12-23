@@ -108,23 +108,32 @@ public static class PatternMatchingWriter
 
         // Arms that bind a variable (`string s => s.Length`): the value is evaluated
         // once, the variables are declared and set when their arm matches.
-        var bound = arms.Where(a => a.Pattern is DeclarationPatternSyntax { Designation: SingleVariableDesignationSyntax }).ToList();
+        var bound = arms.Where(a => a.Pattern is DeclarationPatternSyntax { Designation: SingleVariableDesignationSyntax }
+                                    or RecursivePatternSyntax { Type: not null, Designation: SingleVariableDesignationSyntax }).ToList();
         if (bound.Count == 0 || ctx.SemanticModel == null)
             return BuildTernaryChain(governed, arms, 0, ctx, writeExpr);
 
         var temp = ctx.NextTmp("sw");
         var decls = new System.Text.StringBuilder();
+        var declared = new HashSet<string>(StringComparer.Ordinal);
         foreach (var arm in bound)
         {
-            var dp = (DeclarationPatternSyntax)arm.Pattern;
-            var name = ((SingleVariableDesignationSyntax)dp.Designation).Identifier.Text;
-            var target = ctx.SemanticModel.GetTypeInfo(dp.Type).Type;
-            var typeName = dp.Type.ToString().Trim();
+            var (patType, patDesig) = arm.Pattern switch
+            {
+                DeclarationPatternSyntax d => (d.Type, d.Designation),
+                RecursivePatternSyntax r => (r.Type!, r.Designation!),
+                _ => throw new InvalidOperationException(),
+            };
+            var name = ((SingleVariableDesignationSyntax)patDesig).Identifier.Text;
+            var target = ctx.SemanticModel.GetTypeInfo(patType).Type;
+            var typeName = patType.ToString().Trim();
             var cType = TypeRegistry.MapType(typeName);
             var varType = target?.SpecialType == SpecialType.System_String ? "const char*"
                 : target != null && target.IsValueType ? cType : cType + "*";
             ctx.LocalTypes[name] = typeName;
-            decls.Append($"{varType} {name} = {{0}}; ");
+            // Two arms may bind the same name (int i when … => …, int i => …): one variable.
+            if (declared.Add(name + "\u0001" + varType))
+                decls.Append($"{varType} {name} = {{0}}; ");
         }
         var chain = BuildTernaryChain(temp, arms, 0, ctx, writeExpr);
         return $"({{ __auto_type {temp} = ({governed}); {decls}{chain}; }})";
@@ -250,7 +259,17 @@ public static class PatternMatchingWriter
         if (rp.Type != null)
         {
             var typeName = rp.Type.ToString().Trim();
-            if (!TypeRegistry.IsPrimitive(typeName))
+            var typeSym = ctx.SemanticModel?.GetTypeInfo(rp.Type).Type;
+            if (typeSym is INamedTypeSymbol { TypeKind: TypeKind.Class } cls && TranspilerContext.IsUserCode(cls)
+                && TypeRegistry.ArcRoot(cls.Name) != null)
+            {
+                // From object or a base class: test the run-time type, read through a cast.
+                conditions.Add($"CS2SX_Obj_Is((void*)({subject}), &{cls.Name}_ClassInfo)");
+                subject = $"(({cls.Name}*)({subject}))";
+                if (rp.Designation is SingleVariableDesignationSyntax bind)
+                    conditions.Add($"(({bind.Identifier.Text} = {subject}), 1)");
+            }
+            else if (!TypeRegistry.IsPrimitive(typeName))
                 conditions.Add($"({subject} != NULL)");
         }
         else
@@ -411,6 +430,13 @@ public static class PatternMatchingWriter
             var test = WritePattern(isExpr.Pattern, "_cs2sx_ps", ctx, writeExpr);
             var binding = Arc.TypeBinding("_cs2sx_ps", ti.Type, ti.ConvertedType, cType);
             return $"({{ __auto_type _cs2sx_ps = ({subject}); ({test}) ? ({v.Identifier.Text} = {binding}, 1) : 0; }})";
+        }
+        // x is Dog { Age: > 5 } d: d declared in front, set by the pattern itself
+        if (isExpr.Pattern is RecursivePatternSyntax { Type: { } rpt, Designation: SingleVariableDesignationSyntax rv }
+            && ctx.SemanticModel?.GetTypeInfo(rpt).Type is INamedTypeSymbol { TypeKind: TypeKind.Class } rcls)
+        {
+            ctx.LocalTypes[rv.Identifier.Text] = rcls.Name;
+            ctx.WriteLine($"{rcls.Name}* {rv.Identifier.Text} = NULL;");
         }
         return WritePattern(isExpr.Pattern, subject, ctx, writeExpr);
     }

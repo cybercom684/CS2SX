@@ -74,9 +74,32 @@ public static class GenericStructMonomorphizer
                     decls[sym] = new Decl { Syntax = s, Symbol = sym, Model = model, File = file };
             }
         }
-        // A generic class or interface that is also used with type parameters outside its
-        // own declaration (class Repo<T> : IRepo<T>) stays generic: the generic class
-        // using it is expanded later at the C level and needs the generic declaration.
+        // A generic class that implements or derives from one of them with its own type
+        // parameters (class Repo<T> : IRepo<T>) is specialised along with it: Repo_int : IRepo_int.
+        bool added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var (file, model) in models)
+            {
+                if (model == null) continue;
+                foreach (var c in model.SyntaxTree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+                {
+                    if (c.TypeParameterList == null || c.BaseList == null) continue;
+                    if (c.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => t.TypeParameterList != null)) continue;
+                    if (model.GetDeclaredSymbol(c) is not INamedTypeSymbol cs || decls.ContainsKey(cs)) continue;
+                    bool usesDecl = c.BaseList.Types.SelectMany(b => b.DescendantNodesAndSelf().OfType<GenericNameSyntax>())
+                        .Any(g => Target(g, model, decls) is var (bd, _) && bd != null);
+                    if (!usesDecl) continue;
+                    decls[cs] = new Decl { Syntax = c, Symbol = cs, Model = model, File = file };
+                    added = true;
+                }
+            }
+        }
+
+        // A generic class or interface that is also used with type parameters outside the
+        // declarations specialised here stays generic: the generic class using it is
+        // expanded later at the C level and needs the generic declaration.
         foreach (var (_, model) in models)
         {
             if (model == null) continue;
@@ -84,7 +107,7 @@ public static class GenericStructMonomorphizer
             {
                 if (Target(gn, model, decls) is not var (decl, type) || decl == null) continue;
                 if (decl.Syntax is StructDeclarationSyntax) continue;
-                if (gn.Ancestors().Contains(decl.Syntax)) continue;
+                if (gn.Ancestors().Any(a => a is TypeDeclarationSyntax td && decls.Values.Any(d => d.Syntax == td))) continue;
                 if (type.TypeArguments.Any(ContainsTypeParameter)) decls.Remove(decl.Symbol);
             }
         }

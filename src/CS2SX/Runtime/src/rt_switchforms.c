@@ -1436,63 +1436,80 @@ long long CS2SX_Fs_DirSize(const char* path)
     return t;
 }
 
-List_str* CS2SX_Dir_GetFiles(const char* path, const char* pattern)
+// Directory.GetFiles(path, "*.nro"): * and ? like .NET, case-insensitive (the
+// Switch's SD card file system is).
+static int cs2sx_wildmatch(const char* pat, const char* s)
 {
-    (void)pattern;
-    if (cs2sx_devoptab(path)) return cs2sx_dop_entries(path, 1);
+    if (!pat || !*pat || (pat[0] == '*' && !pat[1]) || strcmp(pat, "*.*") == 0) return 1;
+    const char* star = NULL;
+    const char* resume = NULL;
+    while (*s)
+    {
+        if (*pat == '*') { star = pat++; resume = s; continue; }
+        if (*pat == '?' || tolower((unsigned char)*pat) == tolower((unsigned char)*s)) { pat++; s++; continue; }
+        if (star) { pat = star + 1; s = ++resume; continue; }
+        return 0;
+    }
+    while (*pat == '*') pat++;
+    return *pat == '\0';
+}
+
+static const char* cs2sx_basename(const char* p)
+{
+    const char* b = strrchr(p, '/');
+    return b ? b + 1 : p;
+}
+
+// Every entry of a directory (fsDirRead in blocks until it is exhausted).
+static List_str* cs2sx_fs_list(const char* path, u32 mode, const char* pattern)
+{
     List_str* result = List_str_New();
     if (!result) return result;
     FsFileSystem fs;
     if (R_FAILED(fsOpenSdCardFileSystem(&fs))) return result;
     FsDir d;
-    if (R_FAILED(fsFsOpenDirectory(&fs, path, FsDirOpenMode_ReadFiles, &d)))
+    if (R_FAILED(fsFsOpenDirectory(&fs, path, mode, &d)))
     {
         fsFsClose(&fs);
         return result;
     }
-
-    // FIX: Stack statt static — kein Aliasing bei verschachtelten Aufrufen
-    FsDirectoryEntry entries[64];
-    char pathbuf[512];
+    enum { BLOCK = 32 };
+    FsDirectoryEntry* entries = (FsDirectoryEntry*)malloc(BLOCK * sizeof(FsDirectoryEntry));
+    char pathbuf[1024];
     s64 count = 0;
-    fsDirRead(&d, &count, 64, entries);
-    (void)pattern;
-    for (int i = 0; i < (int)count && i < 64; i++)
+    while (entries && R_SUCCEEDED(fsDirRead(&d, &count, BLOCK, entries)) && count > 0)
     {
-        snprintf(pathbuf, sizeof(pathbuf), "%s/%s", path, entries[i].name);
-        List_str_Add(result, pathbuf);
+        for (int i = 0; i < (int)count; i++)
+        {
+            if (!cs2sx_wildmatch(pattern, entries[i].name)) continue;
+            snprintf(pathbuf, sizeof(pathbuf), "%s/%s", path, entries[i].name);
+            List_str_Add(result, pathbuf);
+        }
     }
+    free(entries);
     fsDirClose(&d);
     fsFsClose(&fs);
     return result;
 }
 
+List_str* CS2SX_Dir_GetFiles(const char* path, const char* pattern)
+{
+    if (cs2sx_devoptab(path))
+    {
+        List_str* all = cs2sx_dop_entries(path, 1);
+        if (!pattern || cs2sx_wildmatch(pattern, "") || (pattern[0] == '*' && !pattern[1])) return all;
+        List_str* hit = List_str_New();
+        for (int i = 0; all && i < all->count; i++)
+            if (cs2sx_wildmatch(pattern, cs2sx_basename(all->data[i]))) List_str_Add(hit, all->data[i]);
+        return hit;
+    }
+    return cs2sx_fs_list(path, FsDirOpenMode_ReadFiles, pattern);
+}
+
 List_str* CS2SX_Dir_GetDirectories(const char* path)
 {
     if (cs2sx_devoptab(path)) return cs2sx_dop_entries(path, 2);
-    List_str* result = List_str_New();
-    if (!result) return result;
-    FsFileSystem fs;
-    if (R_FAILED(fsOpenSdCardFileSystem(&fs))) return result;
-    FsDir d;
-    if (R_FAILED(fsFsOpenDirectory(&fs, path, FsDirOpenMode_ReadDirs, &d)))
-    {
-        fsFsClose(&fs);
-        return result;
-    }
-
-    FsDirectoryEntry entries[64];
-    char pathbuf[512];
-    s64 count = 0;
-    fsDirRead(&d, &count, 64, entries);
-    for (int i = 0; i < (int)count && i < 64; i++)
-    {
-        snprintf(pathbuf, sizeof(pathbuf), "%s/%s", path, entries[i].name);
-        List_str_Add(result, pathbuf);
-    }
-    fsDirClose(&d);
-    fsFsClose(&fs);
-    return result;
+    return cs2sx_fs_list(path, FsDirOpenMode_ReadDirs, NULL);
 }
 
 List_str* CS2SX_Dir_GetEntries(const char* path)

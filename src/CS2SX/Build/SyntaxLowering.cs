@@ -18,6 +18,11 @@ namespace CS2SX.Build;
 ///   delegate int Op(int a);              → Func&lt;int, int&gt; at every use
 ///   interface I { string D() => …; }     → abstract in I, the body copied into every
 ///                                          class that implements I without its own D
+///   record Dog(…) : Animal(…)             → a class with the record's members (properties,
+///                                          constructor, ToString, value ==, Deconstruct)
+///                                          when it needs class semantics: inheritance,
+///                                          abstract/virtual members, stored as object
+///   expr with { X = 1 } (expr not simple) → CS2SX_With.Of(expr, r => new T(1, r.Y))
 ///
 /// Every replacement keeps the number of lines, so diagnostics point at the user's
 /// lines. What cannot be lowered (a local function using the method's locals, …)
@@ -34,6 +39,7 @@ public static class SyntaxLowering
             or GenericNameSyntax { Identifier.Text: "Predicate" or "Comparison" }
             or MethodDeclarationSyntax { Parent: InterfaceDeclarationSyntax, Body: not null }
             or MethodDeclarationSyntax { Parent: InterfaceDeclarationSyntax, ExpressionBody: not null }
+            or RecordDeclarationSyntax
             || n.IsKind(SyntaxKind.IndexExpression);
         if (!files.Any(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f)).GetRoot()
                 .DescendantNodes().Any(Candidate)))
@@ -61,6 +67,8 @@ public static class SyntaxLowering
         }
 
         lowered += LowerDefaultInterfaceMethods(files, sem, edits);
+        lowered += LowerRecordsToClasses(files, sem, edits);
+        bool needsWith = false;
 
         foreach (var file in files)
         {
@@ -97,7 +105,7 @@ public static class SyntaxLowering
                 var text = node switch
                 {
                     CollectionExpressionSyntax ce => LowerCollection(ce, model),
-                    WithExpressionSyntax we => LowerWith(we, model),
+                    WithExpressionSyntax we => LowerWith(we, model) ?? LowerWithAny(we, model, ref needsWith),
                     ForEachStatementSyntax fe => LowerForEachRange(fe, model),
                     ElementAccessExpressionSyntax ea => LowerIndexing(ea, model),
                     _ => null,
@@ -114,13 +122,16 @@ public static class SyntaxLowering
         foreach (var ((file, pos), sb) in inserts)
             edits[file].Add(new Edit(pos, 0, sb.ToString()));
 
-        // The shared-variable classes (__Ref_int, …), at the end of the first file.
-        if (refTypes.Count > 0)
+        // The shared-variable classes (__Ref_int, …) and the with-helper, at the end of
+        // the first file.
+        if (refTypes.Count > 0 || needsWith)
         {
             var first = files[0];
             var sb = new StringBuilder("\n");
             foreach (var (name, type) in refTypes.OrderBy(kv => kv.Key))
                 sb.Append($"public sealed class {name} {{ public {type} V; public {name}({type} v) {{ V = v; }} }}\n");
+            if (needsWith)
+                sb.Append("public static class CS2SX_With\n{\n    public static T Of<T>(T x, System.Func<T, T> f) => f(x);\n}\n");   // own lines: specialisations go below the method
             edits[first].Add(new Edit(File.ReadAllText(first).Length, 0, sb.ToString()));
         }
 
@@ -494,6 +505,191 @@ public static class SyntaxLowering
         var src = we.Expression.ToString();
         var args = parameters.Select(p => given.TryGetValue(p, out var v) ? v : src + "." + p);
         return $"new {Display(rec)}({string.Join(", ", args)})";
+    }
+
+    /// `GetDog() with { Age = 4 }`: the receiver evaluated once, through a lambda.
+    private static string? LowerWithAny(WithExpressionSyntax we, SemanticModel model, ref bool needsWith)
+    {
+        if (model.GetTypeInfo(we).Type is not INamedTypeSymbol { IsRecord: true } rec) return null;
+        var decl = rec.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<RecordDeclarationSyntax>()
+            .FirstOrDefault(r => r.ParameterList != null);
+        if (decl == null) return null;
+        var parameters = decl.ParameterList!.Parameters.Select(p => p.Identifier.Text).ToList();
+        var given = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var e in we.Initializer.Expressions)
+        {
+            if (e is not AssignmentExpressionSyntax { Left: IdentifierNameSyntax name } a
+                || !parameters.Contains(name.Identifier.Text))
+                return null;
+            given[name.Identifier.Text] = a.Right.ToString();
+        }
+        needsWith = true;
+        var t = Display(rec);
+        var args = parameters.Select(p => given.TryGetValue(p, out var v) ? v : "recW." + p);
+        return $"CS2SX_With.Of<{t}>({we.Expression}, recW => new {t}({string.Join(", ", args)}))";
+    }
+
+    // ── records that need class semantics ───────────────────────────────────
+
+    /// A record class that takes part in inheritance (has or is a base record), has
+    /// abstract/virtual members, or is stored as object / tested as a pattern from one
+    /// becomes an ordinary class with the members C# would generate. Other records keep
+    /// their direct C translation.
+    private static int LowerRecordsToClasses(IReadOnlyList<string> files, SemanticModelBuilder sem, Dictionary<string, List<Edit>> edits)
+    {
+        var all = new List<(RecordDeclarationSyntax decl, INamedTypeSymbol sym, string file, SemanticModel model)>();
+        foreach (var f in files)
+            if (sem.GetModel(f) is { } model)
+                foreach (var r in model.SyntaxTree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
+                    if (!r.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) && r.TypeParameterList == null
+                        && model.GetDeclaredSymbol(r) is INamedTypeSymbol sym)
+                        all.Add((r, sym, f, model));
+        if (all.Count == 0) return 0;
+
+        var lower = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var (decl, sym, _, _) in all)
+        {
+            if (sym.BaseType is { IsRecord: true } || sym.IsAbstract
+                || decl.Members.Any(m => m.Modifiers.Any(x => x.IsKind(SyntaxKind.AbstractKeyword) || x.IsKind(SyntaxKind.VirtualKeyword))))
+                lower.Add(sym);
+            if (sym.BaseType is { IsRecord: true } b && b.Locations.Any(l => l.IsInSource)) lower.Add(b.OriginalDefinition);
+        }
+        // stored as object, or a pattern / cast from object to it
+        foreach (var f in files)
+        {
+            if (sem.GetModel(f) is not { } model) continue;
+            foreach (var n in model.SyntaxTree.GetRoot().DescendantNodes())
+            {
+                ITypeSymbol? used = n switch
+                {
+                    ExpressionSyntax x when model.GetTypeInfo(x).ConvertedType?.SpecialType == SpecialType.System_Object
+                        && !IsTextUse(x, model) => model.GetTypeInfo(x).Type,
+                    DeclarationPatternSyntax dp => model.GetTypeInfo(dp.Type).Type,
+                    RecursivePatternSyntax { Type: { } rt } => model.GetTypeInfo(rt).Type,
+                    TypePatternSyntax tp => model.GetTypeInfo(tp.Type).Type,
+                    _ => null,
+                };
+                if (used is INamedTypeSymbol { IsRecord: true, TypeKind: TypeKind.Class } ur && all.Any(a => SymbolEqualityComparer.Default.Equals(a.sym, ur)))
+                    lower.Add(ur);
+            }
+        }
+        // the whole chain of a lowered record is lowered
+        bool grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var (_, sym, _, _) in all)
+            {
+                if (lower.Contains(sym)) continue;
+                // derives from a lowered record, or holds one in a member: its value
+                // comparison calls the lowered record's operator ==
+                bool holds = sym.GetMembers().OfType<IPropertySymbol>().Any(m => m.Type.OriginalDefinition is INamedTypeSymbol mt && lower.Contains(mt))
+                          || sym.GetMembers().OfType<IFieldSymbol>().Any(m => m.Type.OriginalDefinition is INamedTypeSymbol mt && lower.Contains(mt));
+                if ((sym.BaseType is { } b2 && lower.Contains(b2)) || holds) { lower.Add(sym); grew = true; }
+            }
+        }
+
+        // "x" + rec, $"{rec}", Console.WriteLine(rec): only turned into text, not stored as object
+        static bool IsTextUse(ExpressionSyntax x, SemanticModel model)
+        {
+            var parent = x.Parent;
+            while (parent is ParenthesizedExpressionSyntax) parent = parent.Parent;
+            if (parent is InterpolationSyntax) return true;
+            if (parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } add
+                && model.GetTypeInfo(add).Type?.SpecialType == SpecialType.System_String) return true;
+            if (parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax inv } }
+                && model.GetSymbolInfo(inv).Symbol is IMethodSymbol callee
+                && !callee.ContainingType.Locations.Any(l => l.IsInSource)
+                && callee.ContainingType.ToDisplayString() is "System.Console" or "System.String" or "System.Text.StringBuilder")
+                return true;
+            return false;
+        }
+
+        int count = 0;
+        int kind = 0;
+        foreach (var (decl, sym, file, model) in all)
+        {
+            if (!lower.Contains(sym)) continue;
+            kind++;
+            var list = edits[file];
+            var name = sym.Name;
+            // record → class (record class → class)
+            var kw = decl.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword)
+                ? Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(decl.Keyword.SpanStart, decl.ClassOrStructKeyword.Span.End)
+                : decl.Keyword.Span;
+            list.Add(new Edit(kw.Start, kw.Length, "class"));
+            var parms = decl.ParameterList?.Parameters.ToList() ?? new List<ParameterSyntax>();
+            if (decl.ParameterList != null) list.Add(new Edit(decl.ParameterList.SpanStart, decl.ParameterList.Span.Length, ""));
+            string baseCall = "";
+            if (decl.BaseList?.Types.FirstOrDefault() is PrimaryConstructorBaseTypeSyntax pb)
+            {
+                baseCall = " : base" + pb.ArgumentList;
+                list.Add(new Edit(pb.ArgumentList.SpanStart, pb.ArgumentList.Span.Length, ""));
+            }
+            var baseRec = sym.BaseType is { IsRecord: true } br && lower.Contains(br) ? br : null;
+            bool HasOwn(string n) => decl.Members.Any(m => m switch
+            {
+                PropertyDeclarationSyntax pr => pr.Identifier.Text == n,
+                FieldDeclarationSyntax fd => fd.Declaration.Variables.Any(v => v.Identifier.Text == n),
+                MethodDeclarationSyntax md => md.Identifier.Text == n,
+                _ => false,
+            });
+            bool Inherited(string n) => baseRec != null && baseRec.GetMembers(n).OfType<IPropertySymbol>().Any();
+
+            var g = new StringBuilder(" ");
+            var ownProps = new List<(string type, string name)>();
+            foreach (var pa in parms)
+            {
+                var pn = pa.Identifier.Text;
+                if (HasOwn(pn) || Inherited(pn)) continue;
+                var pt = model.GetDeclaredSymbol(pa)?.Type is { } ts ? Display(ts) : pa.Type!.ToString();
+                ownProps.Add((pt, pn));
+                g.Append($"public {pt} {pn} {{ get; set; }} ");
+            }
+            if (parms.Count > 0)
+            {
+                var plist = string.Join(", ", parms.Select(pa => (model.GetDeclaredSymbol(pa)?.Type is { } ts ? Display(ts) : pa.Type!.ToString()) + " " + pa.Identifier.Text));
+                var assigns = string.Concat(ownProps.Select(op => $"this.{op.name} = {op.name}; "));
+                g.Append($"public {name}({plist}){baseCall} {{ {assigns}}} ");
+                // Deconstruct over the positional members
+                var outs = string.Join(", ", parms.Select(pa => "out " + (model.GetDeclaredSymbol(pa)?.Type is { } ts ? Display(ts) : pa.Type!.ToString()) + " recD" + pa.Identifier.Text));
+                var sets = string.Concat(parms.Select(pa => $"recD{pa.Identifier.Text} = this.{pa.Identifier.Text}; "));
+                if (!HasOwn("Deconstruct")) g.Append($"public void Deconstruct({outs}) {{ {sets}}} ");
+            }
+            // members shown and compared: positional and public instance members of this level
+            var shown = new List<string>();
+            shown.AddRange(ownProps.Select(op => op.name));
+            foreach (var m in decl.Members)
+                if (m is PropertyDeclarationSyntax pr && pr.Modifiers.Any(x => x.IsKind(SyntaxKind.PublicKeyword)) && !pr.Modifiers.Any(x => x.IsKind(SyntaxKind.StaticKeyword))
+                    && pr.ExpressionBody == null && pr.AccessorList?.Accessors.All(a => a.Body == null && a.ExpressionBody == null) == true)
+                    shown.Add(pr.Identifier.Text);
+                else if (m is FieldDeclarationSyntax fd && fd.Modifiers.Any(x => x.IsKind(SyntaxKind.PublicKeyword)) && !fd.Modifiers.Any(x => x.IsKind(SyntaxKind.StaticKeyword) || x.IsKind(SyntaxKind.ConstKeyword)))
+                    shown.AddRange(fd.Declaration.Variables.Select(v => v.Identifier.Text));
+            // PrintMembers chain → ToString like .NET: "Dog { Name = Bello, Age = 4 }"
+            var own = string.Join(" + \", \" + ", shown.Select(s => $"\"{s} = \" + {s}"));
+            var print = baseRec != null
+                ? (shown.Count > 0 ? $"base.RecPrintMembers() + \", \" + {own}" : "base.RecPrintMembers()")
+                : (shown.Count > 0 ? own : "\"\"");
+            g.Append($"protected {(baseRec != null ? "override" : "virtual")} string RecPrintMembers() => {print}; ");
+            if (!HasOwn("ToString"))
+                g.Append($"public override string ToString() {{ string recM = RecPrintMembers(); return recM.Length == 0 ? \"{name} {{ }}\" : \"{name} {{ \" + recM + \" }}\"; }} ");
+            // value equality, the runtime type included (EqualityContract): RecKind()
+            g.Append($"protected {(baseRec != null ? "override" : "virtual")} int RecKind() => {kind}; ");
+            var cmp = string.Concat(shown.Select(s => $" && {s} == recO.{s}"));
+            if (baseRec != null)
+                g.Append($"public bool Equals({name}? recO) => recO is not null && base.Equals(recO){cmp}; ");
+            else
+                g.Append($"public bool Equals({name}? recO) => recO is not null && RecKind() == recO.RecKind(){cmp}; ");
+            g.Append($"public static bool operator ==({name}? recA, {name}? recB) => ReferenceEquals(recA, recB) || (recA is not null && recA.Equals(recB)); ");
+            g.Append($"public static bool operator !=({name}? recA, {name}? recB) => !(recA == recB); ");
+
+            if (decl.CloseBraceToken.IsKind(SyntaxKind.None) || decl.OpenBraceToken.IsKind(SyntaxKind.None))
+                list.Add(new Edit(decl.SemicolonToken.SpanStart, decl.SemicolonToken.Span.Length, "{" + g + "}"));
+            else
+                list.Add(new Edit(decl.CloseBraceToken.SpanStart, 0, g.ToString()));
+            count++;
+        }
+        return count;
     }
 
     private static bool IsSimple(ExpressionSyntax e) => e switch

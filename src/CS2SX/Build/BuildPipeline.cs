@@ -492,6 +492,13 @@ public sealed class BuildPipeline
 
             // Optional runtime modules (fonts → FreeType) only when the app uses them.
             var optionalLibs = OptionalRuntimeModules.Select(cFiles);
+            // "libs" of the externLibs entries in cs2sx.json (-lz, -lpng16, …)
+            foreach (var lib in _config.ExternLibs.SelectMany(e => e.Libs ?? new List<string>()))
+            {
+                var l = lib.Trim();
+                if (l.StartsWith("-l")) l = l[2..];
+                if (l.Length > 0 && !optionalLibs.Contains(l)) optionalLibs.Add(l);
+            }
             if (optionalLibs.Count > 0)
                 Log.Info($"Optional runtime libs: {string.Join(", ", optionalLibs)}");
 
@@ -1070,7 +1077,8 @@ public sealed class BuildPipeline
                 }
             }
         {
-            foreach (var (csType, isFunc) in delegateTypeTexts)
+            // Inner delegate types first: Func<int, Func<int, int>> uses Func_int_int_t.
+            foreach (var (csType, isFunc) in delegateTypeTexts.OrderBy(d => d.text.Count(ch => ch == '<')))
             {
                 var prefixLen = isFunc ? 5 : 7; // "Func<" / "Action<"
                 if (!csType.EndsWith(">")) continue;

@@ -66,37 +66,75 @@ CS2SX_Iter_int* CS2SX_Iter_int_Retain(CS2SX_Iter_int* self);
 #define CS2SX_LIST_Kind_DEFINED
 CS2SX_LIST_DEFINE_HOOK_EQ(Kind, Kind, CS2SX_ID, CS2SX_NOREF, CS2SX_EQ_MEM)
 #endif
+typedef struct Pair_vtable
+{
+    const char* (*RecPrintMembers)(void* self);
+    int (*RecKind)(void* self);
+} Pair_vtable;
+
 struct Pair
 {
     int _rc;
+    void (*_dtor)(void* self);   // __Destroy of the dynamic type
+    void (*_gc)(void* self, CS2SX_GcVisit visit);   // _Gc of the dynamic type
+    const CS2SX_ClassInfo* _class;   // run-time type (x is T)
+    Pair_vtable* vtable;
     int f_X;
     int f_Y;
 };
 
 Pair* Pair_New(int X, int Y);
+void Pair_Ctor(Pair* self, int X, int Y);
+void Pair_Deconstruct(Pair* self, int* recDX, int* recDY);
+const char* Pair_RecPrintMembers(Pair* self);
+const char* Pair_ToString(Pair* self);
+int Pair_RecKind(Pair* self);
+int Pair_Equals(Pair* self, Pair* recO);
+int Pair_op_eq(Pair* recA, Pair* recB);
+int Pair_op_ne(Pair* recA, Pair* recB);
+
+void Pair__Destroy(Pair* self);
+extern const CS2SX_ClassInfo Pair_ClassInfo;
+void Pair_Gc(void* self, CS2SX_GcVisit visit);
+extern const CS2SX_GcKind Pair_GcKind;
 void Pair_Free(Pair* self);
 Pair* Pair_Retain(Pair* self);
-extern const CS2SX_ClassInfo Pair_ClassInfo;
-int Pair_Equals(Pair* a, Pair* b);
-const char* Pair_ToString(Pair* self);
+typedef struct Hero_vtable
+{
+    const char* (*RecPrintMembers)(void* self);
+    int (*RecKind)(void* self);
+} Hero_vtable;
 
 struct Hero
 {
     int _rc;
+    void (*_dtor)(void* self);   // __Destroy of the dynamic type
+    void (*_gc)(void* self, CS2SX_GcVisit visit);   // _Gc of the dynamic type
+    const CS2SX_ClassInfo* _class;   // run-time type (x is T)
+    Hero_vtable* vtable;
+    int f_Ready;
     const char* f_Name;
     int f_Level;
     Kind f_Element;
     Pair* f_Pos;
-    int f_Ready;
 };
 
 Hero* Hero_New(const char* Name, int Level, Kind Element, Pair* Pos);
+void Hero_Ctor(Hero* self, const char* Name, int Level, Kind Element, Pair* Pos);
+void Hero_Deconstruct(Hero* self, const char** recDName, int* recDLevel, Kind* recDElement, Pair** recDPos);
+const char* Hero_RecPrintMembers(Hero* self);
+const char* Hero_ToString(Hero* self);
+int Hero_RecKind(Hero* self);
+int Hero_Equals(Hero* self, Hero* recO);
+int Hero_op_eq(Hero* recA, Hero* recB);
+int Hero_op_ne(Hero* recA, Hero* recB);
+
+void Hero__Destroy(Hero* self);
+extern const CS2SX_ClassInfo Hero_ClassInfo;
+void Hero_Gc(void* self, CS2SX_GcVisit visit);
+extern const CS2SX_GcKind Hero_GcKind;
 void Hero_Free(Hero* self);
 Hero* Hero_Retain(Hero* self);
-extern const CS2SX_ClassInfo Hero_ClassInfo;
-int Hero_Equals(Hero* a, Hero* b);
-const char* Hero_ToString(Hero* self);
-
 struct Deck
 {
     int _rc;

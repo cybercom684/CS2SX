@@ -450,7 +450,7 @@ void ObjectStringsAndMathApp_OnInit(ObjectStringsAndMathApp* self)
     List_Named* list = _list_7;
     CS2SX_LINE(64);
     char* _sb5 = _cs2sx_next_buf();
-    _sb5 = CS2SX_Format(_sb5, "join %s", ({ __auto_type _jl = (list); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(",", _jn, "%s", CS2SX_Obj_ToString((void*)((_jl->data[_ji])))); }));
+    _sb5 = CS2SX_Format(_sb5, "join %s", ({ __auto_type _jl = (list); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_PTRS(",", _jn, CS2SX_Obj_ToString((void*)((_jl->data[_ji])))); }));
     const char* _ps_8 = _sb5;
     printf("%s\n", _ps_8 ? _ps_8 : "");
     CS2SX_LINE(65);

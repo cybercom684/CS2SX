@@ -13,7 +13,8 @@ Dasselbe gilt für Methoden der .NET-Bibliothek ohne Übersetzung (`list.TrimExc
 | Konstrukt | Stattdessen |
 |---|---|
 | Ranges auf Arrays (`arr[1..3]`), `^` in `foreach`-Ranges, Ranges auf komplexen Ausdrücken | Schleife, `Substring`/`GetRange` auf einer Variable |
-| `with` auf Nicht-Records, auf komplexen Ausdrücken oder für Nicht-Positionsparameter | `new Punkt(1, p.Y)` |
+| `with` auf Nicht-Records oder für Nicht-Positionsparameter | `new Punkt(1, p.Y)` |
+| `Equals` auf einer Variable vom Typ `object` (`o.Equals(x)`) | über den echten Typ vergleichen (`o is Tag t && t == x`) |
 | generische Methoden in generischen Interfaces, generische Structs innerhalb generischer Typen | in eine Klasse oder ein Struct verschieben (dort gehen generische Methoden, auch in `Box<T>` und `Pair<T>`) |
 | lokale Variablen/Parameter namens `self` in Instanzmethoden | umbenennen (`self` heißt `this` im erzeugten C) |
 | lokale Funktionen, die lokale Variablen/Parameter der umgebenden Methode benutzen, generische lokale Funktionen | Werte als Parameter übergeben, private Methode |

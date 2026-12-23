@@ -70,6 +70,14 @@ public static class OperatorOverloadWriter
     /// Writes the header signature for an operator overload method.
     /// Called from CSharpToC.WriteFunctionSignatures.
     /// </summary>
+    /// The C return type of an operator: an object of a class is a pointer
+    /// (`Counter operator +(Counter c, int n)` returns Counter*).
+    public static string ReturnCType(string csType)
+    {
+        var c = TypeRegistry.MapType(csType);
+        return !c.EndsWith("*") && TypeRegistry.NeedsPointerSuffix(csType) ? c + "*" : c;
+    }
+
     public static string BuildSignature(
         OperatorDeclarationSyntax op,
         string className,
@@ -79,7 +87,7 @@ public static class OperatorOverloadWriter
         if (!s_opNames.TryGetValue(opToken, out var suffix))
             suffix = "op_unknown";
 
-        var retType = TypeRegistry.MapType(op.ReturnType.ToString().Trim());
+        var retType = ReturnCType(op.ReturnType.ToString().Trim());
         var paramList = string.Join(", ",
             op.ParameterList.Parameters.Select(p => buildParamDecl(p)));
 

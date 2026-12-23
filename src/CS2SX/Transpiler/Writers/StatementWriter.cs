@@ -125,6 +125,64 @@ public sealed class StatementWriter
 
     private void WriteLocal(LocalDeclarationStatementSyntax local)
     {
+        // try/catch is setjmp/longjmp in C: a local the try (or its catch/finally) writes
+        // must be volatile, or its value after the longjmp is undefined (GCC keeps it in
+        // a register and the change is lost). Mark those declarations afterwards.
+        var sb = _ctx.Out.GetStringBuilder();
+        int startLen = sb.Length;
+        WriteLocalCore(local);
+        foreach (var v in local.Declaration.Variables)
+            if (NeedsVolatile(v))
+                MarkVolatile(sb, startLen, v.Identifier.Text);
+    }
+
+    /// Declared outside a try statement of the same function and written inside it.
+    private bool NeedsVolatile(VariableDeclaratorSyntax v)
+    {
+        var model = _ctx.SemanticModel;
+        if (model?.GetDeclaredSymbol(v) is not ILocalSymbol sym) return false;
+        var t = sym.Type;
+        if (t.IsValueType && t.SpecialType == SpecialType.None && t.TypeKind != TypeKind.Enum)
+            return false;   // user structs, tuples, Nullable<T>: not marked (see above)
+        var body = v.Ancestors().FirstOrDefault(a => a is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax
+            or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax);
+        if (body == null) return false;
+        foreach (var tr in body.DescendantNodes().OfType<TryStatementSyntax>())
+        {
+            if (tr.Span.Contains(v.Span)) continue;
+            // a try in a nested lambda / local function runs in another C function
+            if (tr.Ancestors().TakeWhile(a => a != body).Any(a => a is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+                continue;
+            foreach (var id in tr.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (id.Identifier.Text != sym.Name) continue;
+                bool written = id.Parent switch
+                {
+                    AssignmentExpressionSyntax a => a.Left == id,
+                    PrefixUnaryExpressionSyntax pre => pre.OperatorToken.Text is "++" or "--",
+                    PostfixUnaryExpressionSyntax => true,
+                    ArgumentSyntax arg => !arg.RefKindKeyword.IsKind(SyntaxKind.None),
+                    _ => false,
+                };
+                if (written && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id).Symbol, sym))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// `int fin = 0;` → `int volatile fin = 0;`, `T* p` → `T* volatile p` (the variable
+    /// itself), in the declaration just written.
+    private static void MarkVolatile(System.Text.StringBuilder sb, int from, string name)
+    {
+        var written = sb.ToString(from, sb.Length - from);
+        var m = System.Text.RegularExpressions.Regex.Match(written,
+            @"(?m)^[ \t]*[A-Za-z_][^=;\n]*?[\w\*][ \t]+(" + System.Text.RegularExpressions.Regex.Escape(name) + @")[ \t]*(=|;)");
+        if (m.Success) sb.Insert(from + m.Groups[1].Index, "volatile ");
+    }
+
+    private void WriteLocalCore(LocalDeclarationStatementSyntax local)
+    {
         bool isUsingDecl = local.UsingKeyword.IsKind(SyntaxKind.UsingKeyword);
         var declType = _ctx.ResolveAlias(local.Declaration.Type.ToString().Trim());
 
@@ -509,6 +567,7 @@ public sealed class StatementWriter
 
                     _ctx.WriteLine(cType + " " + varName + "[] = { " + string.Join(", ", flatElems) + " };");
                     _ctx.ArrayLengths[varName] = flatElems.Count.ToString();
+                    WriteDims(varName, dimSizes);
 
                     // Store stride for [i,j] → [i*cols+j] rewriting
                     if (dimSizes.Count >= 2)
@@ -516,7 +575,8 @@ public sealed class StatementWriter
                 }
                 else if (dimSizes.Count >= 2)
                 {
-                    var totalSize = string.Join("*", dimSizes);
+                    WriteDims(varName, dimSizes);
+                    var totalSize = string.Join("*", dimSizes.Select((_, k) => varName + "__d" + k));
                     _ctx.WriteLine(cType + "* " + varName +
                         " = (" + cType + "*)calloc(" + totalSize + ", sizeof(" + cType + "));");
                     _ctx.ArrayLengths[varName] = totalSize;
@@ -535,6 +595,15 @@ public sealed class StatementWriter
             _ctx.LocalTypes[varName] = baseType + "[]";
         }
     }
+    /// The dimensions of a multi-dimensional local, fixed at its declaration:
+    /// grid.GetLength(k) → grid__dk, grid.Rank → their count (ExpressionWriter).
+    private void WriteDims(string varName, List<string> dimSizes)
+    {
+        for (int k = 0; k < dimSizes.Count; k++)
+            _ctx.WriteLine("const int " + varName + "__d" + k + " = " + dimSizes[k] + "; (void)" + varName + "__d" + k + ";");
+        _ctx.LocalTypes["__dims__" + varName] = dimSizes.Count.ToString();
+    }
+
     private static bool arr_RankSizes(VariableDeclaratorSyntax v, out List<string> sizes)
     {
         sizes = new();
@@ -657,6 +726,9 @@ public sealed class StatementWriter
                 return (TypeRegistry.GetTupleStructName(semType), false);
             // DateTime, TimeSpan: C values (Writers/DateTimeModel).
             if (semType is "DateTime" or "TimeSpan" or "DayOfWeek")
+                return (TypeRegistry.MapType(semType), false);
+            // A delegate (var add3 = adder(3)): its typedef, already a pointer type.
+            if (semType != null && TypeRegistry.IsDelegate(semType))
                 return (TypeRegistry.MapType(semType), false);
             // T[] → element pointer (header array), e.g. `var parts = s.Split(',')`
             if (semType != null && semType.EndsWith("[]") && !semType.Contains(','))
@@ -1147,9 +1219,12 @@ public sealed class StatementWriter
             {
                 var typeInfo = _ctx.SemanticModel.GetTypeInfo(forEach.Expression);
                 var typeSymbol = typeInfo.Type ?? typeInfo.ConvertedType;
-                if (typeSymbol != null && typeSymbol is not Microsoft.CodeAnalysis.IErrorTypeSymbol)
+                // `using System.IO`: Directory/File are ambiguous — the CS2SX API's type
+                var apiType = typeSymbol is null or Microsoft.CodeAnalysis.IErrorTypeSymbol
+                    ? _ctx.GetSemanticNaturalType(forEach.Expression) : null;
+                if ((typeSymbol != null && typeSymbol is not Microsoft.CodeAnalysis.IErrorTypeSymbol) || apiType != null)
                 {
-                    colType = TranspilerContext.FormatTypeSymbol(typeSymbol);
+                    colType = apiType ?? TranspilerContext.FormatTypeSymbol(typeSymbol!);
                     isList = TypeRegistry.IsList(colType);
                     isDict = TypeRegistry.IsDictionary(colType);
                     isString = colType is "string" or "char[]";

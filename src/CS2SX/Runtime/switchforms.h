@@ -1142,6 +1142,13 @@ static inline const char* String_JoinArr(const char* sep, const char** arr)
 /// with fmt; the result is valid until the next frame (like String_Join's).
 #define CS2SX_JOIN_EACH(sep, n, fmt, ITEM) ({                                             List_str _jv = { (char**)malloc(sizeof(char*) * ((n) > 0 ? (n) : 1)), (n), (n) };       for (int _ji = 0; _ji < (n); _ji++) {                                                     char _jt[48]; snprintf(_jt, sizeof _jt, fmt, ITEM);                                   char* _jc = CS2SX_StrAlloc(strlen(_jt)); strcpy(_jc, _jt); _jv.data[_ji] = _jc;     }                                                                                     const char* _jr = String_Join(sep, &_jv); free(_jv.data); _jr; })
 
+/// string.Join over texts produced per item (no copies, no length limit): ITEM is a
+/// const char* expression using _ji.
+#define CS2SX_JOIN_PTRS(sep, n, ITEM) ({ \
+    List_str _jv = { (char**)malloc(sizeof(char*) * ((n) > 0 ? (n) : 1)), (n), (n) }; \
+    for (int _ji = 0; _ji < (n); _ji++) { const char* _jp = (ITEM); _jv.data[_ji] = (char*)(_jp ? _jp : ""); } \
+    const char* _jr = String_Join(sep, &_jv); free(_jv.data); _jr; })
+
 // FIX: String_Split legt Heap-Kopien an (via List_str_Add) statt Pool-Slots.
 // Kein static-Buffer mehr — kein Aliasing bei verschachtelten Aufrufen.
 List_str* String_Split(const char* s, const char* sep);
@@ -1863,6 +1870,10 @@ const char* CS2SX_TS_ToString(CS2SX_TimeSpan ts);
 // Ticks (100 ns) since 0001-01-01 00:00 like .NET's DateTime.Ticks: comparisons
 // are plain, a - b is a TimeSpan, a + span adds ticks.
 typedef long long CS2SX_DateTime;
+/// List<DateTime> / List<TimeSpan> (a TimeSpan compares by its ticks).
+CS2SX_LIST_DEFINE(CS2SX_DateTime)
+#define CS2SX_TS_EQ(a, b) ((a).ticks == (b).ticks)
+CS2SX_LIST_DEFINE_HOOK_EQ(CS2SX_TimeSpan, CS2SX_TimeSpan, CS2SX_ID, CS2SX_NOREF, CS2SX_TS_EQ)
 enum { CS2SX_DT_YEAR, CS2SX_DT_MONTH, CS2SX_DT_DAY, CS2SX_DT_HOUR, CS2SX_DT_MINUTE, CS2SX_DT_SECOND,
        CS2SX_DT_MS, CS2SX_DT_DOW, CS2SX_DT_DOY };
 CS2SX_DateTime CS2SX_DT_New(int y, int mo, int d, int h, int mi, int s, int ms);

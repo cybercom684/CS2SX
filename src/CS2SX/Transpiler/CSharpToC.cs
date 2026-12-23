@@ -954,7 +954,7 @@ public sealed class CSharpToC : CSharpSyntaxWalker
         if (!OperatorOverloadWriter.s_opNames.TryGetValue(opToken, out var suffix))
             suffix = "op_unknown";
 
-        var retType = TypeRegistry.MapType(op.ReturnType.ToString().Trim());
+        var retType = OperatorOverloadWriter.ReturnCType(op.ReturnType.ToString().Trim());
         var paramList = string.Join(", ",
             op.ParameterList.Parameters.Select(p =>
             {
@@ -1204,6 +1204,12 @@ public sealed class CSharpToC : CSharpSyntaxWalker
             bool isReadOnly = field.Modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
             // static readonly without initializer: set in the static constructor — an ordinary static field in C.
             if (isReadOnly && field.Declaration.Variables.All(v => v.Initializer == null)) isReadOnly = false;
+            // static readonly with a computed initializer (= Compute(), = new Random().Next()):
+            // an ordinary static field, set once — as a #define it would be recomputed at every use.
+            if (isReadOnly && isStatic && !field.Modifiers.Any(m => m.IsKind(SyntaxKind.ConstKeyword))
+                && !ResolveFieldType(field).EndsWith("[]")
+                && field.Declaration.Variables.Any(v => v.Initializer != null && _ctx.SemanticModel?.GetConstantValue(v.Initializer.Value).HasValue != true))
+                isReadOnly = false;
 
             if (isConst || isReadOnly)
             {
@@ -1430,6 +1436,12 @@ public sealed class CSharpToC : CSharpSyntaxWalker
             bool isReadOnly = field.Modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
             // static readonly without initializer: set in the static constructor — an ordinary static field in C.
             if (isReadOnly && field.Declaration.Variables.All(v => v.Initializer == null)) isReadOnly = false;
+            // static readonly with a computed initializer (= Compute(), = new Random().Next()):
+            // an ordinary static field, set once — as a #define it would be recomputed at every use.
+            if (isReadOnly && isStatic && !field.Modifiers.Any(m => m.IsKind(SyntaxKind.ConstKeyword))
+                && !ResolveFieldType(field).EndsWith("[]")
+                && field.Declaration.Variables.Any(v => v.Initializer != null && _ctx.SemanticModel?.GetConstantValue(v.Initializer.Value).HasValue != true))
+                isReadOnly = false;
 
             if (!isStatic && !isConst) continue;
 

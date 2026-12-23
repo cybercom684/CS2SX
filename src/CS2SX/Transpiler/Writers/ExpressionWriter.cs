@@ -81,11 +81,13 @@ public sealed class ExpressionWriter : IExpressionWriter
         return FormatArg.Adapt(csType, spec, code);
     }
 
-    private string? TryWritePropertySetter(AssignmentExpressionSyntax assign, string op, string right)
+    /// A property with its own setter (not an auto-property) as `left`: its getter and
+    /// setter calls on the receiver, or null.
+    private (IPropertySymbol P, Func<string?, string> Get, Func<string, string> Set)? PropertyAccessors(ExpressionSyntax left)
     {
         if (_ctx.SemanticModel == null) return null;
         IPropertySymbol? p;
-        try { p = _ctx.SemanticModel.GetSymbolInfo(assign.Left).Symbol as IPropertySymbol; }
+        try { p = _ctx.SemanticModel.GetSymbolInfo(left).Symbol as IPropertySymbol; }
         catch { return null; }
         if (p == null || p.IsIndexer || p.SetMethod == null) return null;
         if (p.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not PropertyDeclarationSyntax pd
@@ -96,9 +98,9 @@ public sealed class ExpressionWriter : IExpressionWriter
         string? receiver = null;
         if (!p.IsStatic)
         {
-            if (assign.Left is MemberAccessExpressionSyntax ma)
+            if (left is MemberAccessExpressionSyntax ma)
                 receiver = NullCheck.Wrap(ma.Expression, Write(ma.Expression), _ctx);
-            else if (assign.Left is IdentifierNameSyntax)
+            else if (left is IdentifierNameSyntax)
                 receiver = "self";
             else return null;
             if (TranspilerContext.IsUserCode(owner) && owner.TypeKind == TypeKind.Class)
@@ -108,6 +110,42 @@ public sealed class ExpressionWriter : IExpressionWriter
         var getter = owner.Name + "_get_" + p.Name;
         string Call(string fn, string? arg) =>
             fn + "(" + string.Join(", ", new[] { receiver, arg }.Where(x => x != null)) + ")";
+        return (p, _ => Call(getter, null), v => Call(setter, v));
+    }
+
+    /// Value++ / --Value on a property with its own setter: read through the getter,
+    /// write through the setter (C has no lvalue for a call).
+    private string? TryWritePropertyIncrement(ExpressionSyntax operand, string op, bool postfix)
+    {
+        // d["x"]++ / list[i]-- : Get, then Set the new value (both are calls in C).
+        if (operand is ElementAccessExpressionSyntax { ArgumentList.Arguments.Count: 1 } ea && _ctx.SemanticModel != null
+            && _ctx.SemanticModel.GetTypeInfo(ea.Expression).Type is INamedTypeSymbol { Name: "Dictionary" or "List" } coll
+            && coll.ContainingNamespace?.ToDisplayString() == "System.Collections.Generic"
+            && _ctx.SemanticModel.GetTypeInfo(ea).Type is { } valType)
+        {
+            var prefix = TypeRegistry.MapType(TranspilerContext.FormatTypeSymbol(coll)).TrimEnd('*').Trim();
+            var vC = TypeRegistry.MapType(TranspilerContext.FormatTypeSymbol(valType));
+            var b = op == "++" ? "+" : "-";
+            var c = Write(ea.Expression);
+            var k = Write(ea.ArgumentList.Arguments[0].Expression);
+            return postfix
+                ? $"({{ __auto_type _ic = ({c}); __auto_type _ik = ({k}); {vC} _iv = {prefix}_Get(_ic, _ik); {prefix}_Set(_ic, _ik, _iv {b} 1); _iv; }})"
+                : $"({{ __auto_type _ic = ({c}); __auto_type _ik = ({k}); {vC} _iv = {prefix}_Get(_ic, _ik) {b} 1; {prefix}_Set(_ic, _ik, _iv); _iv; }})";
+        }
+        if (PropertyAccessors(operand) is not { } acc) return null;
+        var cType = TypeRegistry.MapType(TranspilerContext.FormatTypeSymbol(acc.P.Type));
+        var bin = op == "++" ? "+" : "-";
+        return postfix
+            ? $"({{ {cType} _pi = {acc.Get(null)}; {acc.Set("_pi " + bin + " 1")}; _pi; }})"
+            : $"({{ {cType} _pi = {acc.Get(null)} {bin} 1; {acc.Set("_pi")}; _pi; }})";
+    }
+
+    private string? TryWritePropertySetter(AssignmentExpressionSyntax assign, string op, string right)
+    {
+        if (PropertyAccessors(assign.Left) is not { } acc) return null;
+        var p = acc.P;
+        string Call(string fn, string? arg) => fn == "get" ? acc.Get(null) : acc.Set(arg!);
+        const string getter = "get", setter = "set";
 
         if (op == "=") return Call(setter, right);
         if (op.Length >= 2 && op.EndsWith("=") && op != "==" && op != "??=")
@@ -364,7 +402,9 @@ public sealed class ExpressionWriter : IExpressionWriter
             // x! (null-forgiving) only silences a compiler warning — no runtime effect.
             PostfixUnaryExpressionSyntax forgive
                 when forgive.IsKind(SyntaxKind.SuppressNullableWarningExpression) => Write(forgive.Operand),
-            PostfixUnaryExpressionSyntax post => CheckedIncrement(post, post.Operand, postfix: true) ?? Write(post.Operand) + post.OperatorToken.Text,
+            PostfixUnaryExpressionSyntax post => CheckedIncrement(post, post.Operand, postfix: true)
+                ?? (post.OperatorToken.Text is "++" or "--" ? TryWritePropertyIncrement(post.Operand, post.OperatorToken.Text, postfix: true) : null)
+                ?? Write(post.Operand) + post.OperatorToken.Text,
             AssignmentExpressionSyntax assign => WriteAssignment(assign),
             MemberAccessExpressionSyntax mem => WriteMemberAccess(mem),
             InvocationExpressionSyntax inv => WriteInvocation(inv),
@@ -456,6 +496,8 @@ public sealed class ExpressionWriter : IExpressionWriter
     {
         if (pre.OperatorToken.Text is "++" or "--" && CheckedIncrement(pre, pre.Operand, postfix: false) is { } ckInc)
             return ckInc;
+        if (pre.OperatorToken.Text is "++" or "--" && TryWritePropertyIncrement(pre.Operand, pre.OperatorToken.Text, postfix: false) is { } propInc)
+            return propInc;
         var operandExpr = Write(pre.Operand);
         var operandType = TypeInferrer.InferCSharpType(pre.Operand, _ctx);
         var overloaded = OperatorOverloadWriter.TryRewriteUnary(pre, operandType, operandExpr);
@@ -804,6 +846,22 @@ public sealed class ExpressionWriter : IExpressionWriter
         var lifted = TryWriteLiftedNullable(bin, left, right, op);
         if (lifted != null) return lifted;
 
+        // Operator of the project, resolved by Roslyn: animal == dog calls Animal_op_eq
+        // with the Dog cast to the parameter's class.
+        if (_ctx.SemanticModel?.GetSymbolInfo(bin).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2, IsImplicitlyDeclared: false } bop
+            && TranspilerContext.IsUserCode(bop.ContainingType)
+            && OperatorOverloadWriter.HasOverload(bop.ContainingType.Name, op))
+        {
+            string Arg(ExpressionSyntax e, string code, IParameterSymbol prm)
+            {
+                if (prm.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class } pt || !TranspilerContext.IsUserCode(pt)) return code;
+                var at = _ctx.SemanticModel.GetTypeInfo(e).Type;
+                return at != null && !SymbolEqualityComparer.Default.Equals(at, pt) ? $"(({pt.Name}*)({code}))" : code;
+            }
+            return OperatorOverloadWriter.GetFunctionName(bop.ContainingType.Name, op)
+                + "(" + Arg(bin.Left, left, bop.Parameters[0]) + ", " + Arg(bin.Right, right, bop.Parameters[1]) + ")";
+        }
+
         // Operator overload check — try left type first
         var leftCsType = TypeInferrer.InferCSharpType(bin.Left, _ctx);
         var overloaded = OperatorOverloadWriter.TryRewriteBinary(bin, leftCsType, left, right);
@@ -1141,6 +1199,17 @@ public sealed class ExpressionWriter : IExpressionWriter
             && ip.ContainingType is { TypeKind: TypeKind.Interface, IsGenericType: false } ipt && TranspilerContext.IsUserCode(ipt))
             return ipt.Name + "_set_" + ip.Name + "(" + Write(ifaceLeft.Expression) + ", " + Write(assign.Right) + ")";
 
+        // c += 3 with an operator + of the project (class or struct): c = T_op_add(c, 3)
+        if (op.Length == 2 && op[1] == '=' && op[0] is '+' or '-' or '*' or '/' or '%' or '&' or '|' or '^'
+            && _ctx.SemanticModel?.GetSymbolInfo(assign).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } uop
+            && TranspilerContext.IsUserCode(uop.ContainingType)
+            && assign.Left is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax or ThisExpressionSyntax })
+        {
+            var target = Write(assign.Left);
+            var fn = OperatorOverloadWriter.GetFunctionName(uop.ContainingType.Name, op[..1]);
+            return target + " = " + fn + "(" + target + ", " + Write(assign.Right) + ")";
+        }
+
         // checked { x += y; }: x = checked(x + y) — for plain variables and fields.
         if (op is "+=" or "-=" or "*=" && CheckedIntType(assign) is { } ckT
             && assign.Left is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax or ThisExpressionSyntax })
@@ -1446,6 +1515,44 @@ public sealed class ExpressionWriter : IExpressionWriter
         }
         catch { }
 
+        // var (x, y) = obj; with a Deconstruct(out …, out …) of the project:
+        // declare the targets, call it with their addresses.
+        try
+        {
+            if (elemTypes == null && _ctx.SemanticModel?.GetTypeInfo(rightNode).Type is INamedTypeSymbol { IsTupleType: false } dt
+                && TranspilerContext.IsUserCode(dt)
+                && dt.GetMembers("Deconstruct").OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == targets.Count
+                       && m.Parameters.All(pp => pp.RefKind == RefKind.Out)) is { } decon)
+            {
+                var dtmp = _ctx.NextTmp("dec");
+                _ctx.Out.WriteLine(_ctx.Tab + "__auto_type " + dtmp + " = " + right + ";");
+                var outs = new List<string>();
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    var (name, isNew) = targets[i];
+                    var pt = TranspilerContext.FormatTypeSymbol(decon.Parameters[i].Type);
+                    var ct = TypeRegistry.MapType(pt);
+                    if (!ct.EndsWith("*") && CS2SX.Transpiler.CSharpToC.NeedsPtr(pt)) ct += "*";
+                    if (name == null)
+                    {
+                        var discard = _ctx.NextTmp("dd");
+                        _ctx.Out.WriteLine(_ctx.Tab + ct + " " + discard + ";");
+                        outs.Add("&" + discard);
+                        continue;
+                    }
+                    if (isNew)
+                    {
+                        _ctx.Out.WriteLine(_ctx.Tab + ct + " " + name + ";");
+                        _ctx.LocalTypes[name] = pt;
+                    }
+                    outs.Add("&" + name);
+                }
+                var self = dt.TypeKind == TypeKind.Struct ? "&" + dtmp : dtmp;
+                return dt.Name + "_Deconstruct(" + self + ", " + string.Join(", ", outs) + ")";
+            }
+        }
+        catch { }
+
         var tmp = _ctx.NextTmp("tup");
         _ctx.Out.WriteLine(_ctx.Tab + "__auto_type " + tmp + " = " + right + ";");
         for (int i = 0; i < targets.Count; i++)
@@ -1566,6 +1673,18 @@ public sealed class ExpressionWriter : IExpressionWriter
             var cName = CSharpToC.BuildCMethodName(baseType, methodName,
                 inv.ArgumentList.Arguments.Count, _ctx.OverloadedMethods, InvokedMethod(inv));
             return cName + "(" + string.Join(", ", allArgs) + ")";
+        }
+
+        // grid.GetLength(k) on a multi-dimensional local (StatementWriter.WriteDims)
+        if (inv.Expression is MemberAccessExpressionSyntax { Name.Identifier.Text: "GetLength", Expression: IdentifierNameSyntax gl }
+            && _ctx.LocalTypes.TryGetValue("__dims__" + gl.Identifier.Text, out var rankText) && int.TryParse(rankText, out var rank)
+            && inv.ArgumentList.Arguments.Count == 1)
+        {
+            var dim = Write(inv.ArgumentList.Arguments[0].Expression);
+            var chain = "CS2SX_ThrowNew(&CS2SX_TI_IndexOutOfRangeException, NULL), 0";
+            for (int k = rank - 1; k >= 0; k--)
+                chain = $"(_gd == {k} ? {gl.Identifier.Text}__d{k} : ({chain}))";
+            return $"({{ int _gd = ({dim}); {chain}; }})";
         }
 
         if (inv.Expression is MemberAccessExpressionSyntax vtableMem)
@@ -2215,6 +2334,9 @@ public sealed class ExpressionWriter : IExpressionWriter
     private string WriteMemberAccess(MemberAccessExpressionSyntax mem)
     {
         if (StructGetterCall(mem) is { } structGet) return structGet;
+        if (mem.Name.Identifier.Text == "Rank" && mem.Expression is IdentifierNameSyntax rk
+            && _ctx.LocalTypes.TryGetValue("__dims__" + rk.Identifier.Text, out var rankOf))
+            return rankOf;
         if (DateTimeModel.Member(mem, _ctx.SemanticModel, n => Write(n)) is { } dtMember) return dtMember;
         if (InterfaceGetterCall(mem) is { } ifaceGet) return ifaceGet;
         var full = mem.ToString();
@@ -2758,7 +2880,9 @@ public sealed class ExpressionWriter : IExpressionWriter
         if (obj.Type is GenericNameSyntax gn
             && !TypeRegistry.IsList(obj.Type.ToString())
             && !TypeRegistry.IsDictionary(obj.Type.ToString())
-            && !TypeRegistry.IsHashSet(obj.Type.ToString()))
+            && !TypeRegistry.IsHashSet(obj.Type.ToString())
+            && !TypeRegistry.IsStack(obj.Type.ToString())
+            && !TypeRegistry.IsQueue(obj.Type.ToString()))
         {
             var baseName = gn.Identifier.Text;
             var typeArgs = gn.TypeArgumentList.Arguments
@@ -3012,6 +3136,18 @@ public sealed class ExpressionWriter : IExpressionWriter
             }
 
             return dictCreate;
+        }
+        // new Stack<T>(items) / new Queue<T>(items) / new HashSet<T>(items): filled from
+        // any collection (an int argument is the capacity: ignored).
+        if ((TypeRegistry.IsStack(typeName) || TypeRegistry.IsQueue(typeName) || TypeRegistry.IsHashSet(typeName))
+            && argList?.Arguments.Count == 1 && _ctx.SemanticModel != null
+            && _ctx.SemanticModel.GetTypeInfo(argList.Arguments[0].Expression).Type is { SpecialType: not SpecialType.System_Int32 } srcType)
+        {
+            var kind = TypeRegistry.IsStack(typeName) ? "Stack" : TypeRegistry.IsQueue(typeName) ? "Queue" : "HashSet";
+            var elemCs = kind == "Stack" ? TypeRegistry.GetStackInnerType(typeName)! : kind == "Queue" ? TypeRegistry.GetQueueInnerType(typeName)! : TypeRegistry.GetHashSetInnerType(typeName)!;
+            var add = kind == "Stack" ? "Push" : kind == "Queue" ? "Enqueue" : "Add";
+            if (CollectionModel.FillFrom(srcType, Write(argList.Arguments[0].Expression), kind + "_" + TypeRegistry.ListElementName(elemCs), add, _ctx) is { } filled)
+                return filled;
         }
         if (TypeRegistry.IsStack(typeName))
         {

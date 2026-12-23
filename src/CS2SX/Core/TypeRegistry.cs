@@ -544,7 +544,8 @@ public static class TypeRegistry
         if (csType.StartsWith("List<") && csType.EndsWith(">"))
         {
             var inner = csType[5..^1].Trim();
-            return "List_" + MapListInnerType(inner) + "_ptr";
+            // The inner list's C name (List_int): as the list functions and _generics.h name it.
+            return "List_" + MapListInnerType(inner);
         }
 
         if (csType.StartsWith("Dictionary<") && csType.EndsWith(">"))
@@ -731,7 +732,7 @@ public static class TypeRegistry
     public static readonly string[] NullablePrimitives =
     {
         "int", "uint", "long", "ulong", "short", "ushort", "byte", "sbyte",
-        "float", "double", "bool", "char",
+        "float", "double", "bool", "char", "DateTime", "TimeSpan",
     };
 
     public static bool NeedsPointerSuffix(string csType)

@@ -35,10 +35,17 @@ public sealed class ListHandler : InvocationHandlerBase
 
         var objStr = mem.Expression.ToString();
 
+        // A LINQ extension method (arr.Contains(x), "abc".Reverse()) is not List's own.
+        if (ctx.SemanticModel?.GetSymbolInfo(inv).Symbol is IMethodSymbol { IsExtensionMethod: true } linq
+            && linq.ContainingType?.ToDisplayString() == "System.Linq.Enumerable")
+            return NotHandled(out result);
+
         if (!TryResolveList(objStr, ctx, out var listType, out var listExpr))
         {
             // Fallback: chained member access like _taskBar.OpenTasks — resolve via SemanticModel
-            var semType = ctx.GetSemanticType(mem.Expression);
+            // The receiver's own type: its converted type (IEnumerable<T>) would make an
+            // array or a string look like a list.
+            var semType = ctx.GetSemanticNaturalType(mem.Expression);
             if (semType != null && TypeRegistry.IsList(semType))
             {
                 listType = semType;
@@ -272,6 +279,25 @@ public sealed class ListHandler : InvocationHandlerBase
                 result = outVar;
                 return true;
             }
+        }
+
+        // list.Sort() over a struct or class of the project with CompareTo (IComparable<T>):
+        // an insertion sort through its CompareTo.
+        if (method == "Sort" && inv.ArgumentList.Arguments.Count == 0 && ctx.SemanticModel != null
+            && ctx.SemanticModel.GetTypeInfo(mem.Expression).Type is INamedTypeSymbol { TypeArguments.Length: 1 } lt
+            && lt.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Struct or TypeKind.Class } et
+            && TranspilerContext.IsUserCode(et)
+            && et.GetMembers("CompareTo").OfType<IMethodSymbol>().Any(m => m.Parameters.Length == 1 && !m.IsStatic))
+        {
+            bool isStruct = et.TypeKind == TypeKind.Struct;
+            string Cmp(string pair)
+            {
+                var k = pair.LastIndexOf(", ", StringComparison.Ordinal);
+                var (a, b) = (pair[..k], pair[(k + 2)..]);
+                return isStruct ? $"({{ {et.Name} _sa = {a}; {et.Name}_CompareTo(&_sa, {b}); }})" : $"{et.Name}_CompareTo({a}, {b})";
+            }
+            result = BuildCustomSort(listExpr, listType, Cmp, ctx);
+            return true;
         }
 
         if (method == "Sort" && inv.ArgumentList.Arguments.Count > 0)

@@ -174,6 +174,9 @@ public sealed class GenericInstantiationCollector
     /// Für jedes T wird CS2SX_LIST_DEFINE_PTR(T) in _generics.h emittiert.
     /// </summary>
     public IReadOnlySet<string> ListOfUserClassInstantiations => _listUserClasses;
+    /// List<List<X>>: the C names of the inner lists (List_int), each a list of lists.
+    public IReadOnlySet<string> ListOfListInstantiations => _listOfLists;
+    private readonly HashSet<string> _listOfLists = new(StringComparer.Ordinal);
     private readonly HashSet<string> _listUserClasses = new(StringComparer.Ordinal);
 
     /// C typedefs of delegate element types of List&lt;Func&lt;int&gt;&gt; etc. — the elements are
@@ -433,10 +436,18 @@ public sealed class GenericInstantiationCollector
 
         // Primitiv oder string → bereits via CS2SX_LIST_DEFINE in switchforms.h abgedeckt
         if (TypeRegistry.IsPrimitive(arg) || arg == "string") return;
+        if (arg is "DateTime" or "TimeSpan") return;   // predefined next to their typedefs
 
         if (TypeRegistry.IsDelegate(arg))
         {
             _listDelegates.Add(TypeRegistry.MapType(arg));
+            return;
+        }
+
+        // List<List<X>>: a list holding references to lists (one level of nesting).
+        if (arg.StartsWith("List<", StringComparison.Ordinal) && arg.EndsWith('>') && arg.IndexOf('<', 5) < 0)
+        {
+            _listOfLists.Add("List_" + TypeRegistry.ListElementName(arg[5..^1].Trim()));
             return;
         }
 

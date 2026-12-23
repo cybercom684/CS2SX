@@ -1,6 +1,7 @@
 using CS2SX.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using CS2SX.Transpiler.Writers;
 
 namespace CS2SX.Transpiler.Handlers;
 
@@ -122,15 +123,26 @@ public sealed class StackQueueHandler : InvocationHandlerBase
                 "Contains"      => prefix + "_Contains("     + objStr + ", " + JoinArgs(args) + ")",
                 "Remove"        => prefix + "_Remove("       + objStr + ", " + JoinArgs(args) + ")",
                 "Clear"         => prefix + "_Clear("        + objStr + ")",
-                "UnionWith"     => prefix + "_UnionWith("    + objStr + ", " + JoinArgs(args) + ")",
-                "IntersectWith" => prefix + "_IntersectWith("+ objStr + ", " + JoinArgs(args) + ")",
-                "ExceptWith"    => prefix + "_ExceptWith("   + objStr + ", " + JoinArgs(args) + ")",
+                "UnionWith"     => prefix + "_UnionWith("    + objStr + ", " + SetArg(inv, args, prefix, ctx) + ")",
+                "IntersectWith" => prefix + "_IntersectWith("+ objStr + ", " + SetArg(inv, args, prefix, ctx) + ")",
+                "ExceptWith"    => prefix + "_ExceptWith("   + objStr + ", " + SetArg(inv, args, prefix, ctx) + ")",
                 _               => objStr + "->" + method + "()"
             };
             return true;
         }
 
         return NotHandled(out result);
+    }
+
+    /// The argument of UnionWith/IntersectWith/ExceptWith as a HashSet: an array, list
+    /// or other collection is copied into a temporary set first.
+    private static string SetArg(InvocationExpressionSyntax inv, List<string> args, string prefix, TranspilerContext ctx)
+    {
+        var a = JoinArgs(args);
+        if (inv.ArgumentList.Arguments.Count != 1) return a;
+        var t = ctx.SemanticModel?.GetTypeInfo(inv.ArgumentList.Arguments[0].Expression).Type;
+        if (t is INamedTypeSymbol { Name: "HashSet" }) return a;
+        return CollectionModel.FillFrom(t, a, prefix, "Add", ctx) ?? a;
     }
 
     /// TryPop / TryPeek / TryDequeue(out x): false on an empty collection, else x = the item.

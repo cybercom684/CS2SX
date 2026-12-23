@@ -43,12 +43,20 @@ Das generiert automatisch:
 }
 ```
 
+Braucht eine Library beim Linken weitere Bibliotheken, stehen sie in `libs`, ohne das
+Präfix `lib`. Sie werden als `-l` übergeben; devkitPro-Portlibs werden automatisch gefunden:
+
+```json
+"libs": ["z", "png16"]
+```
+
 | Feld | Beschreibung |
 |------|-------------|
 | `includeDir` | Haupt-Include-Verzeichnis (`-I` Flag) |
 | `extraIncludeDirs` | Zusätzliche Include-Verzeichnisse |
 | `defines` | Präprozessor-Definitionen (`-D` Flags) |
 | `sources` | Zu kompilierende `.c`-Dateien |
+| `libs` | Bibliotheken zum Linken (`-l` Flags), z. B. `["z", "png16"]` |
 
 ---
 

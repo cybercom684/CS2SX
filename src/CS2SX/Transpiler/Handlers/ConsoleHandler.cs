@@ -120,6 +120,7 @@ public sealed class ConsoleHandler : InvocationHandlerBase
                     var inner = fmt[(i + 1)..close];
                     var colon = inner.IndexOf(':');
                     var idxStr = colon >= 0 ? inner[..colon] : inner;
+                    if (idxStr.IndexOf(',') is var comma and >= 0) idxStr = idxStr[..comma];   // {0,5}
                     var fmtSpec = colon >= 0 ? inner[(colon + 1)..] : null;
 
                     if (int.TryParse(idxStr.Trim(), out var idx)
@@ -136,6 +137,7 @@ public sealed class ConsoleHandler : InvocationHandlerBase
                             spec = StringMethodHandler.MapFormatSpecifier(fmtSpec, spec);
                         else
                             (spec, code) = FormatArg.Adapt(csT, spec, code);
+                        (spec, code) = FormatArg.Align(spec, code, FormatArg.AlignmentOf(inner));
                         sb.Append(spec);
                         outArgs.Add(code);
                     }

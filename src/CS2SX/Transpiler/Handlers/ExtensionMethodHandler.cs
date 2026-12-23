@@ -25,6 +25,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using CS2SX.Core;
+using CS2SX.Transpiler.Writers;
 
 namespace CS2SX.Transpiler.Handlers;
 
@@ -66,6 +67,14 @@ public sealed class ExtensionMethodHandler : InvocationHandlerBase
                 {
                     var className = method.ContainingType.Name;
                     var receiverExpr = writeExpr(mem.Expression);
+                    // this IEnumerable<int> xs called on an array (or a set, queue …): in C the
+                    // parameter is a List — copy the receiver into one.
+                    var ext = method.ReducedFrom ?? method;
+                    if (ext.Parameters.Length > 0 && CollectionModel.IsEnumerableInterface(ext.Parameters[0].Type)
+                        && ctx.SemanticModel.GetTypeInfo(mem.Expression).Type is { } recvT && !CollectionModel.IsListInC(recvT)
+                        && ext.Parameters[0].Type is INamedTypeSymbol { TypeArguments.Length: 1 } pt
+                        && CollectionModel.FillFrom(recvT, receiverExpr, "List_" + TypeRegistry.ListElementName(TranspilerContext.FormatTypeSymbol(pt.TypeArguments[0])), "Add", ctx) is { } asList)
+                        receiverExpr = asList;
                     var allArgs = new List<string> { receiverExpr };
                     allArgs.AddRange(args);
 

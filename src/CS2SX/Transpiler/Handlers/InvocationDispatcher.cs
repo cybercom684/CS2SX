@@ -405,6 +405,22 @@ public sealed class InvocationDispatcher
             catch { }
         }
 
+        // An array (or set, queue …) for a parameter of IEnumerable<T> / IList<T> / …: a
+        // List in C — the argument is copied into one.
+        if (_ctx.SemanticModel != null && TranspilerContext.IsUserCode(sym.ContainingType))
+        {
+            for (int i = 0; i < Math.Min(parameters.Length, Math.Min(rawArgs.Count, inv.ArgumentList.Arguments.Count)); i++)
+            {
+                if (inv.ArgumentList.Arguments[i].NameColon != null) continue;
+                if (!CollectionModel.IsEnumerableInterface(parameters[i].Type)
+                    || parameters[i].Type is not INamedTypeSymbol { TypeArguments.Length: 1 } ept) continue;
+                var at = _ctx.SemanticModel.GetTypeInfo(inv.ArgumentList.Arguments[i].Expression).Type;
+                if (at == null || CollectionModel.IsListInC(at)) continue;
+                if (CollectionModel.FillFrom(at, rawArgs[i], "List_" + TypeRegistry.ListElementName(TranspilerContext.FormatTypeSymbol(ept.TypeArguments[0])), "Add", _ctx) is { } asList)
+                    rawArgs[i] = asList;
+            }
+        }
+
         // No reordering needed if no named args and all params are positional (and no upcasts)
         if (!hasNamed && rawArgs.Count >= parameters.Length && !needsUpcast) return rawArgs;
         // No optional params and no named args and no upcasts → nothing to do

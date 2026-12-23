@@ -35,6 +35,10 @@ namespace CS2SX.Transpiler.Handlers;
 
 public sealed class LinqHandler : InvocationHandlerBase
 {
+    /// Where((x, i) => …) / Select((x, i) => …): ", i" for a lambda that takes the index.
+    private static string IndexArg(LambdaExpressionSyntax? lambda, string idxVar) =>
+        lambda is ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 2 } ? ", " + idxVar : "";
+
     private static readonly HashSet<string> s_linqMethods = new(StringComparer.Ordinal)
     {
         "Where", "Select", "First", "FirstOrDefault", "Last", "LastOrDefault",
@@ -127,7 +131,8 @@ public sealed class LinqHandler : InvocationHandlerBase
                 // The receiver's own type: an extension call converts it to IEnumerable<T>,
                 // which would make an array (arr.Where(…), list.ToArray().Where(…)) a list.
                 var typeInfo = ctx.SemanticModel.GetTypeInfo(mem.Expression);
-                var sym = typeInfo.Type is IArrayTypeSymbol ? typeInfo.Type : typeInfo.ConvertedType ?? typeInfo.Type;
+                var sym = typeInfo.Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }
+                    ? typeInfo.Type : typeInfo.ConvertedType ?? typeInfo.Type;
                 if (sym != null && sym is not Microsoft.CodeAnalysis.IErrorTypeSymbol)
                     colType = TranspilerContext.FormatTypeSymbol(sym);
             }
@@ -146,6 +151,36 @@ public sealed class LinqHandler : InvocationHandlerBase
             ctx.LocalTypes.TryGetValue(sourceExpr, out colType);
         }
 
+        // "hello".Count(c => …), "abc".Reverse(): LINQ over a string walks its chars.
+        if (colType == "string" && ctx.SemanticModel?.GetSymbolInfo(inv).Symbol is IMethodSymbol { IsExtensionMethod: true } strExt
+            && strExt.ContainingType?.ToDisplayString() == "System.Linq.Enumerable")
+        {
+            var chars = ctx.NextTmp("chars");
+            ctx.WriteLine($"uint16_t* {chars} = CS2SX_Str16ToArray({writeExpr(mem.Expression)});");
+            sourceExpr = chars;
+            colType = "char[]";
+        }
+
+        // HashSet / Queue / Stack as a LINQ source: copied into a list once, in .NET's
+        // enumeration order (Queue front first, Stack top first).
+        if (colType != null && ctx.SemanticModel?.GetTypeInfo(mem.Expression).Type is INamedTypeSymbol
+                { Name: "HashSet" or "Queue" or "Stack", TypeArguments.Length: 1 } setType
+            && ctx.SemanticModel.GetSymbolInfo(inv).Symbol is IMethodSymbol { IsExtensionMethod: true } setExt
+            && setExt.ContainingType?.ToDisplayString() == "System.Linq.Enumerable")
+        {
+            var elemCs = TranspilerContext.FormatTypeSymbol(setType.TypeArguments[0]);
+            var prefix = "List_" + TypeRegistry.ListElementName(elemCs);
+            var fill = CollectionModel.FillFrom(setType, sourceExpr ?? writeExpr(mem.Expression), prefix, "Add", ctx);
+            if (fill != null)
+            {
+                var src = ctx.NextTmp("setsrc");
+                ctx.WriteLine($"{prefix}* {src} = {fill};");
+                colType = "List<" + elemCs + ">";
+                ctx.LocalTypes[src] = colType;
+                sourceExpr = src;
+            }
+        }
+
         if (colType == null || (!TypeRegistry.IsList(colType) && !colType.EndsWith("[]")))
             return NotHandled(out result);
 
@@ -160,7 +195,7 @@ public sealed class LinqHandler : InvocationHandlerBase
         var isPrim = TypeRegistry.IsPrimitive(inner) || TypeRegistry.IsUserDefinedEnum(inner)   // enums and structs are values
                   || TypeRegistry.IsUserStruct(inner);
         var isStructElem = TypeRegistry.IsUserStruct(inner);
-        var elemPtr = (isPrim || inner == "string") ? "" : "*";
+        var elemPtr = (isPrim || inner == "string" || cInnerType.EndsWith("*")) ? "" : "*";
 
         // A list a call returns (list.Sum(x => …) on GetItems()): evaluated once, not
         // on every pass of the loop the operators below write.
@@ -285,7 +320,7 @@ public sealed class LinqHandler : InvocationHandlerBase
                     ctx.WriteLine("{");
                     ctx.Indent();
                     ctx.WriteLine($"{cInnerType}{elemPtr} _e_{outVar} = {listGet.Replace("_idx", idxVar)};");
-                    ctx.WriteLine($"if ({predFn}(_e_{outVar})) List_{cInner}_Add({outVar}, _e_{outVar});");
+                    ctx.WriteLine($"if ({predFn}(_e_{outVar}{IndexArg(lambdaArg, idxVar)})) List_{cInner}_Add({outVar}, _e_{outVar});");
                     ctx.Dedent();
                     ctx.WriteLine("}");
                     result = outVar;
@@ -301,7 +336,8 @@ public sealed class LinqHandler : InvocationHandlerBase
                     var cProjType = projInner == "string" ? "const char*" : TypeRegistry.MapType(projInner);
                     var projElemPtr = TypeRegistry.IsPrimitive(projInner) || projInner == "string" ? "" : "*";
 
-                    var projFn = MakeLifter().LiftLambda(lambdaArg, hintType: $"Func<{inner},{projInner}>", elementTypeHint: inner);
+                    // (x, i) => …: the index is the second parameter; the return type then comes from Roslyn.
+                    var projFn = MakeLifter().LiftLambda(lambdaArg, hintType: IndexArg(lambdaArg, "i") == "" ? $"Func<{inner},{projInner}>" : null, elementTypeHint: inner);
 
                     var outVar = ctx.NextTmp("sel");
                     ctx.WriteLine($"List_{cProjInner}* {outVar} = List_{cProjInner}_New();");
@@ -310,7 +346,7 @@ public sealed class LinqHandler : InvocationHandlerBase
                     ctx.WriteLine("{");
                     ctx.Indent();
                     ctx.WriteLine($"{cInnerType}{elemPtr} _e_{outVar} = {listGet.Replace("_idx", idxVar)};");
-                    ctx.WriteLine($"List_{cProjInner}_Add({outVar}, ({cProjType}{projElemPtr}){projFn}(_e_{outVar}));");
+                    ctx.WriteLine($"List_{cProjInner}_Add({outVar}, ({cProjType}{projElemPtr}){projFn}(_e_{outVar}{IndexArg(lambdaArg, idxVar)}));");
                     ctx.Dedent();
                     ctx.WriteLine("}");
                     result = outVar;
@@ -781,6 +817,14 @@ public sealed class LinqHandler : InvocationHandlerBase
             case "Contains":
                 {
                     if (args.Count == 0) { result = "0"; return true; }
+                    if (colType.EndsWith("[]"))
+                    {
+                        // array.Contains(x): a loop over the array (texts by content)
+                        var eq = inner == "string" ? "CS2SX_strcmp_safe(_ca[_ci], _cv) == 0" : "_ca[_ci] == _cv";
+                        result = $"({{ __auto_type _ca = ({sourceExpr}); __auto_type _cv = ({args[0]}); int _cf = 0; "
+                               + $"for (int _ci = 0; _ci < {listCount.Replace("_idx", "0")} && !_cf; _ci++) if ({eq}) _cf = 1; _cf; }})";
+                        return true;
+                    }
                     result = "List_" + cInner + "_Contains(" + sourceExpr + ", " + args[0] + ")";
                     return true;
                 }

@@ -11,6 +11,27 @@ internal static class FormatArg
 {
     /// A number with a .NET format ("F2", "N0", "X4", "0.00", …) as text: ("%s", call),
     /// or null for other types (DateTime has its own formats).
+    /// {x,5} / {x,-5}: right- or left-aligned in a field of |width| characters. Text is
+    /// padded by characters (String_PadLeft/PadRight count UTF-16 units, so umlauts
+    /// line up); numbers use the printf width.
+    public static (string Spec, string Code) Align(string spec, string code, int width)
+    {
+        if (width == 0) return (spec, code);
+        if (spec == "%s")
+            return ("%s", (width > 0 ? "String_PadLeft(" : "String_PadRight(") + code + ", " + Math.Abs(width) + ", ' ')");
+        var rest = spec.StartsWith('%') ? spec[1..] : spec;
+        return ((width < 0 ? "%-" + (-width) : "%" + width) + rest, code);
+    }
+
+    /// The alignment part of a composite-format item ("0,5:F2" → 5), 0 when none.
+    public static int AlignmentOf(string item)
+    {
+        var colon = item.IndexOf(':');
+        var head = colon >= 0 ? item[..colon] : item;
+        var comma = head.IndexOf(',');
+        return comma >= 0 && int.TryParse(head[(comma + 1)..].Trim(), out var w) ? w : 0;
+    }
+
     public static (string Spec, string Code)? WithFormat(string csType, string format, string code)
     {
         var f = "\"" + format.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";

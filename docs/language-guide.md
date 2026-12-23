@@ -89,6 +89,8 @@ var b = a with { Leben = 10 };
 
 `==`, `!=` und `Equals` vergleichen alle Werte, `ToString()` zeigt sie wie in .NET (eine eigene `ToString`-Methode im Record gewinnt).
 
+Records können erben (`record Hund(string Name, int Alter) : Tier(Name)`), abstrakt sein und virtuelle Methoden haben, in `object` und `List<object>` stehen und in `switch`-Mustern geprüft werden (`Hund { Alter: > 5 } h`). `var (x, y) = punkt;` zerlegt sie, und `with` geht auch auf Ausdrücken (`(Hund)tier with { Alter = 3 }`, `Make() with { Y = 9 }`).
+
 ### Vererbung
 
 ```csharp
@@ -204,7 +206,7 @@ var daten = new Dictionary<string, object> { ["name"] = "Mia", ["level"] = 3 };
 int level = (int)daten["level"];
 ```
 
-Felder, Listen und Dictionaries mit `object` halten ihre Werte wie bei anderen Typen. Structs, Records, Collections und Delegates passen nicht in ein `object`, und Tests auf Interfaces (`o is IForm`) gehen nicht. Beides lehnt der Build mit Zeile und Hinweis ab.
+Felder, Listen und Dictionaries mit `object` halten ihre Werte wie bei anderen Typen. Structs, Collections und Delegates passen nicht in ein `object`, und Tests auf Interfaces (`o is IForm`) gehen nicht. Beides lehnt der Build mit Zeile und Hinweis ab.
 
 ---
 

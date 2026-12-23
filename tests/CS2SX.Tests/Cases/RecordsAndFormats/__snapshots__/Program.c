@@ -147,20 +147,19 @@ CS2SX_Iter_int* CS2SX_Iter_int_Retain(CS2SX_Iter_int* self)
 
 static const char* Kind__boxstr(void* b) { return Kind_ToString(((CS2SX_Box*)b)->v.i); }
 const CS2SX_ClassInfo Kind_BoxInfo = { "Kind", NULL, Kind__boxstr };
-int Pair_Equals(Pair* a, Pair* b)
+static Pair_vtable Pair_vtable_instance =
 {
-    if (a == b) return 1;
-    if (!a || !b) return 0;
-    if (!(a->f_X == b->f_X)) return 0;
-    if (!(a->f_Y == b->f_Y)) return 0;
-    return 1;
-}
+    .RecPrintMembers = (const char*(*)(void*))Pair_RecPrintMembers,
+    .RecKind = (int(*)(void*))Pair_RecKind,
+};
 
-const char* Pair_ToString(Pair* self)
+void Pair_Ctor(Pair* self, int X, int Y)
 {
-    if (!self) return "";
-    char* buf = _cs2sx_next_buf();
-    return CS2SX_Format(buf, "Pair { X = %d, Y = %d }", self->f_X, self->f_Y);
+    CS2SX_TRACE("Pair..ctor", "Program.cs");
+    CS2SX_LINE(10);
+    self->f_X = X;
+    CS2SX_LINE(10);
+    self->f_Y = Y;
 }
 
 Pair* Pair_New(int X, int Y)
@@ -168,45 +167,114 @@ Pair* Pair_New(int X, int Y)
     Pair* self = (Pair*)calloc(1, sizeof(Pair));
     if (!self) return NULL;
     self->_rc = 1;
-    self->f_X = X;
-    self->f_Y = Y;
+    self->_dtor = (void (*)(void*))Pair__Destroy;
+    self->_gc = Pair_Gc;
+    self->_class = &Pair_ClassInfo;
+    self->vtable = &Pair_vtable_instance;
+    Pair_Ctor(self, X, Y);
     CS2SX_ReleaseLater(self, (CS2SX_FreeFn)Pair_Free);
     return self;
+}
+
+int Pair_op_eq(Pair* recA, Pair* recB)
+{
+    return ((const void*)(recA) == (const void*)(recB)) || (!(recA == NULL) && Pair_Equals(CS2SX_NN(recA), recB));
+}
+
+int Pair_op_ne(Pair* recA, Pair* recB)
+{
+    return !(Pair_op_eq(recA, recB));
+}
+
+void Pair_Deconstruct(Pair* self, int* recDX, int* recDY)
+{
+    CS2SX_TRACE("Pair.Deconstruct", "Program.cs");
+    CS2SX_LINE(10);
+    *recDX = self->f_X;
+    CS2SX_LINE(10);
+    *recDY = self->f_Y;
+}
+
+const char* Pair_RecPrintMembers(Pair* self)
+{
+    CS2SX_TRACE("Pair.RecPrintMembers", "Program.cs");
+    CS2SX_LINE(10);
+    char* _sb0 = _cs2sx_next_buf();
+    _sb0 = CS2SX_Format(_sb0, "X = %d, Y = %d", self->f_X, self->f_Y);
+    return _sb0;
+}
+
+const char* Pair_ToString(Pair* self)
+{
+    CS2SX_TRACE("Pair.ToString", "Program.cs");
+    CS2SX_LINE(10);
+    const char* recM = self->vtable->RecPrintMembers(self);
+    CS2SX_LINE(10);
+    return (CS2SX_Str16Len(CS2SX_NN(recM)) == 0 ? "Pair { }" : ({ char* _sb1 = _cs2sx_next_buf(); _sb1 = CS2SX_Format(_sb1, "Pair { %s }", recM); _sb1; }));
+}
+
+int Pair_RecKind(Pair* self)
+{
+    CS2SX_TRACE("Pair.RecKind", "Program.cs");
+    CS2SX_LINE(10);
+    return 1;
+}
+
+int Pair_Equals(Pair* self, Pair* recO)
+{
+    CS2SX_TRACE("Pair.Equals", "Program.cs");
+    CS2SX_LINE(10);
+    return !(recO == NULL) && self->vtable->RecKind(self) == ({ __auto_type _cs2sx_r = CS2SX_NN(recO); _cs2sx_r->vtable->RecKind(_cs2sx_r); }) && self->f_X == CS2SX_NN(recO)->f_X && self->f_Y == CS2SX_NN(recO)->f_Y;
+}
+
+const CS2SX_ClassInfo Pair_ClassInfo = { "Pair", NULL, (const char* (*)(void*))Pair_ToString };
+
+void Pair_Gc(void* _self, CS2SX_GcVisit visit)
+{
+    Pair* self = (Pair*)_self; (void)self;
+}
+
+static void Pair_GcDyn(void* self, CS2SX_GcVisit visit) { ((Pair*)self)->_gc(self, visit); }
+const CS2SX_GcKind Pair_GcKind = { offsetof(Pair, _rc), Pair_GcDyn, (CS2SX_FreeFn)Pair_Free };
+
+void Pair__Destroy(Pair* self)
+{
 }
 
 void Pair_Free(Pair* self)
 {
     if (!self) return;
-    if (--self->_rc > 0) return;
-    free(self);
+    Pair* _o = (Pair*)self;
+    if (--_o->_rc > 0) { CS2SX_GcSuspect(_o, &Pair_GcKind); return; }
+    CS2SX_GcForget(_o);
+    _o->_dtor(_o);
+    free(_o);
 }
 
 Pair* Pair_Retain(Pair* self)
 {
-    if (self) self->_rc++;
+    if (self) ((Pair*)self)->_rc++;
     return self;
 }
 
-const CS2SX_GcKind Pair_GcKind = { offsetof(Pair, _rc), CS2SX_GcLeaf, (CS2SX_FreeFn)Pair_Free };
-const CS2SX_ClassInfo Pair_ClassInfo = { "Pair", NULL, (const char* (*)(void*))Pair_ToString };
-
-int Hero_Equals(Hero* a, Hero* b)
+static Hero_vtable Hero_vtable_instance =
 {
-    if (a == b) return 1;
-    if (!a || !b) return 0;
-    if (!(CS2SX_strcmp_safe(a->f_Name, b->f_Name) == 0)) return 0;
-    if (!(a->f_Level == b->f_Level)) return 0;
-    if (!(a->f_Element == b->f_Element)) return 0;
-    if (!(Pair_Equals(a->f_Pos, b->f_Pos))) return 0;
-    if (!(a->f_Ready == b->f_Ready)) return 0;
-    return 1;
-}
+    .RecPrintMembers = (const char*(*)(void*))Hero_RecPrintMembers,
+    .RecKind = (int(*)(void*))Hero_RecKind,
+};
 
-const char* Hero_ToString(Hero* self)
+void Hero_Ctor(Hero* self, const char* Name, int Level, Kind Element, Pair* Pos)
 {
-    if (!self) return "";
-    char* buf = _cs2sx_next_buf();
-    return CS2SX_Format(buf, "Hero { Name = %s, Level = %d, Element = %s, Pos = %s, Ready = %s }", (self->f_Name ? self->f_Name : ""), self->f_Level, Kind_ToString(self->f_Element), (self->f_Pos ? Pair_ToString(self->f_Pos) : ""), CS2SX_BoolStr(self->f_Ready));
+    CS2SX_TRACE("Hero..ctor", "Program.cs");
+    self->f_Ready = 1;
+    CS2SX_LINE(14);
+    CS2SX_STR_STORE(self->f_Name, Name);
+    CS2SX_LINE(14);
+    self->f_Level = Level;
+    CS2SX_LINE(14);
+    self->f_Element = Element;
+    CS2SX_LINE(14);
+    CS2SX_ARC_STORE(Pair, self->f_Pos, CS2SX_RETAIN(Pair, Pos));
 }
 
 Hero* Hero_New(const char* Name, int Level, Kind Element, Pair* Pos)
@@ -214,32 +282,103 @@ Hero* Hero_New(const char* Name, int Level, Kind Element, Pair* Pos)
     Hero* self = (Hero*)calloc(1, sizeof(Hero));
     if (!self) return NULL;
     self->_rc = 1;
-    CS2SX_STR_STORE(self->f_Name, Name);
-    self->f_Level = Level;
-    self->f_Element = Element;
-    self->f_Pos = CS2SX_RETAIN(Pair, Pos);
-    self->f_Ready = 1;
+    self->_dtor = (void (*)(void*))Hero__Destroy;
+    self->_gc = Hero_Gc;
+    self->_class = &Hero_ClassInfo;
+    self->vtable = &Hero_vtable_instance;
+    Hero_Ctor(self, Name, Level, Element, Pos);
     CS2SX_ReleaseLater(self, (CS2SX_FreeFn)Hero_Free);
     return self;
+}
+
+int Hero_op_eq(Hero* recA, Hero* recB)
+{
+    return ((const void*)(recA) == (const void*)(recB)) || (!(recA == NULL) && Hero_Equals(CS2SX_NN(recA), recB));
+}
+
+int Hero_op_ne(Hero* recA, Hero* recB)
+{
+    return !(Hero_op_eq(recA, recB));
+}
+
+void Hero_Deconstruct(Hero* self, const char** recDName, int* recDLevel, Kind* recDElement, Pair** recDPos)
+{
+    CS2SX_TRACE("Hero.Deconstruct", "Program.cs");
+    CS2SX_LINE(14);
+    *recDName = self->f_Name;
+    CS2SX_LINE(14);
+    *recDLevel = self->f_Level;
+    CS2SX_LINE(14);
+    *recDElement = self->f_Element;
+    CS2SX_LINE(14);
+    *recDPos = self->f_Pos;
+}
+
+const char* Hero_RecPrintMembers(Hero* self)
+{
+    CS2SX_TRACE("Hero.RecPrintMembers", "Program.cs");
+    CS2SX_LINE(14);
+    char* _sb0 = _cs2sx_next_buf();
+    _sb0 = CS2SX_Format(_sb0, "Name = %s, Level = %d, Element = %s, Pos = %s, Ready = %s", self->f_Name, self->f_Level, Kind_ToString(self->f_Element), CS2SX_Obj_ToString((void*)(self->f_Pos)), CS2SX_BoolStr(self->f_Ready));
+    return _sb0;
+}
+
+const char* Hero_ToString(Hero* self)
+{
+    CS2SX_TRACE("Hero.ToString", "Program.cs");
+    CS2SX_LINE(14);
+    const char* recM = self->vtable->RecPrintMembers(self);
+    CS2SX_LINE(14);
+    return (CS2SX_Str16Len(CS2SX_NN(recM)) == 0 ? "Hero { }" : ({ char* _sb1 = _cs2sx_next_buf(); _sb1 = CS2SX_Format(_sb1, "Hero { %s }", recM); _sb1; }));
+}
+
+int Hero_RecKind(Hero* self)
+{
+    CS2SX_TRACE("Hero.RecKind", "Program.cs");
+    CS2SX_LINE(14);
+    return 2;
+}
+
+int Hero_Equals(Hero* self, Hero* recO)
+{
+    CS2SX_TRACE("Hero.Equals", "Program.cs");
+    CS2SX_LINE(14);
+    return !(recO == NULL) && self->vtable->RecKind(self) == ({ __auto_type _cs2sx_r = CS2SX_NN(recO); _cs2sx_r->vtable->RecKind(_cs2sx_r); }) && CS2SX_strcmp_safe(self->f_Name, CS2SX_NN(recO)->f_Name) == 0 && self->f_Level == CS2SX_NN(recO)->f_Level && self->f_Element == CS2SX_NN(recO)->f_Element && Pair_op_eq(self->f_Pos, CS2SX_NN(recO)->f_Pos) && self->f_Ready == CS2SX_NN(recO)->f_Ready;
+}
+
+const CS2SX_ClassInfo Hero_ClassInfo = { "Hero", NULL, (const char* (*)(void*))Hero_ToString };
+
+void Hero_Gc(void* _self, CS2SX_GcVisit visit)
+{
+    Hero* self = (Hero*)_self; (void)self;
+    if (visit) visit((void*)self->f_Pos, &Pair_GcKind);
+    else if (self->f_Pos) { void* _o = (void*)self->f_Pos; self->f_Pos = NULL; ((void (*)(void*))Pair_Free)(_o); }
+}
+
+static void Hero_GcDyn(void* self, CS2SX_GcVisit visit) { ((Hero*)self)->_gc(self, visit); }
+const CS2SX_GcKind Hero_GcKind = { offsetof(Hero, _rc), Hero_GcDyn, (CS2SX_FreeFn)Hero_Free };
+
+void Hero__Destroy(Hero* self)
+{
+    CS2SX_StrDrop(self->f_Name); self->f_Name = NULL;
+    if (self->f_Pos) { Pair_Free((Pair*)self->f_Pos); self->f_Pos = NULL; }
 }
 
 void Hero_Free(Hero* self)
 {
     if (!self) return;
-    if (--self->_rc > 0) return;
-    CS2SX_StrDrop(self->f_Name); self->f_Name = NULL;
-    if (self->f_Pos) { Pair_Free(self->f_Pos); self->f_Pos = NULL; }
-    free(self);
+    Hero* _o = (Hero*)self;
+    if (--_o->_rc > 0) { CS2SX_GcSuspect(_o, &Hero_GcKind); return; }
+    CS2SX_GcForget(_o);
+    _o->_dtor(_o);
+    free(_o);
 }
 
 Hero* Hero_Retain(Hero* self)
 {
-    if (self) self->_rc++;
+    if (self) ((Hero*)self)->_rc++;
     return self;
 }
-
-const CS2SX_GcKind Hero_GcKind = { offsetof(Hero, _rc), CS2SX_GcLeaf, (CS2SX_FreeFn)Hero_Free };
-const CS2SX_ClassInfo Hero_ClassInfo = { "Hero", NULL, (const char* (*)(void*))Hero_ToString };
 
 void Deck_Ctor(Deck* self)
 {
@@ -484,21 +623,21 @@ void RecordsAndFormatsApp_OnInit(RecordsAndFormatsApp* self)
     Pair* c = Pair_New(2, 1);
     CS2SX_LINE(38);
     char* _sb0 = _cs2sx_next_buf();
-    _sb0 = CS2SX_Format(_sb0, "eq %s %s %s %s %s", CS2SX_BoolStr((Pair_Equals(a, b))), CS2SX_BoolStr((!Pair_Equals(a, b))), CS2SX_BoolStr((Pair_Equals(a, c))), CS2SX_BoolStr(Pair_Equals(a, b)), CS2SX_BoolStr(((const void*)(a) == (const void*)(b))));
+    _sb0 = CS2SX_Format(_sb0, "eq %s %s %s %s %s", CS2SX_BoolStr((Pair_op_eq(a, b))), CS2SX_BoolStr((Pair_op_ne(a, b))), CS2SX_BoolStr((Pair_op_eq(a, c))), CS2SX_BoolStr(Pair_Equals(a, b)), CS2SX_BoolStr(((const void*)(a) == (const void*)(b))));
     const char* _ps_0 = _sb0;
     printf("%s\n", _ps_0 ? _ps_0 : "");
     CS2SX_LINE(39);
     char* _sb1 = _cs2sx_next_buf();
-    _sb1 = CS2SX_Format(_sb1, "str %s %s", Pair_ToString(a), Pair_ToString(c));
+    _sb1 = CS2SX_Format(_sb1, "str %s %s", CS2SX_Obj_ToString((void*)(a)), CS2SX_Obj_ToString((void*)(c)));
     const char* _ps_1 = _sb1;
     printf("%s\n", _ps_1 ? _ps_1 : "");
     CS2SX_LINE(40);
     Hero* h = Hero_New("Mia", 3, Kind_Ice, a);
     CS2SX_LINE(41);
-    printf("%s\n", Hero_ToString(h));
+    printf("%s\n", CS2SX_Obj_ToString((void*)(h)));
     CS2SX_LINE(42);
     char* _sb2 = _cs2sx_next_buf();
-    _sb2 = CS2SX_Format(_sb2, "hero %s %s", CS2SX_BoolStr((Hero_Equals(h, Hero_New("Mia", 3, Kind_Ice, Pair_New(1, 2))))), CS2SX_BoolStr((Hero_Equals(h, Hero_New("Mia", 4, Kind_Ice, a)))));
+    _sb2 = CS2SX_Format(_sb2, "hero %s %s", CS2SX_BoolStr((Hero_op_eq(h, Hero_New("Mia", 3, Kind_Ice, Pair_New(1, 2))))), CS2SX_BoolStr((Hero_op_eq(h, Hero_New("Mia", 4, Kind_Ice, a)))));
     const char* _ps_2 = _sb2;
     printf("%s\n", _ps_2 ? _ps_2 : "");
     CS2SX_LINE(44);

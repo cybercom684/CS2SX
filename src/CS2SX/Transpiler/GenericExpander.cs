@@ -132,6 +132,7 @@ public sealed class GenericExpander
         if (_collector.Instantiations.Count == 0
             && _collector.ListOfUserClassInstantiations.Count == 0
             && _collector.ListOfDelegateInstantiations.Count == 0
+            && _collector.ListOfListInstantiations.Count == 0
             && _collector.UserCollectionInstantiations.Count == 0
             && tupleFns.Length == 0)
             return (string.Empty, string.Empty);
@@ -225,6 +226,21 @@ public sealed class GenericExpander
                 headerSb.AppendLine($"#endif");
                 Log.Info($"GenericExpander: List<{userClass}> → CS2SX_LIST_DEFINE_PTR({userClass})");
             }
+        }
+
+        // List<List<X>>: each element is a reference to an inner list (retain on add,
+        // release later on remove) — after the inner lists of user classes above.
+        foreach (var inner in _collector.ListOfListInstantiations.OrderBy(s => s))
+        {
+            headerSb.AppendLine($"#ifndef CS2SX_LISTHOOKS_{inner}");
+            headerSb.AppendLine($"#define CS2SX_LISTHOOKS_{inner}");
+            headerSb.AppendLine($"static inline {inner}* {inner}_CKeep({inner}* l) {{ return {inner}_Retain(l); }}");
+            headerSb.AppendLine($"static inline void {inner}_CDrop({inner}* l) {{ if (l) CS2SX_ReleaseLater(l, (CS2SX_FreeFn){inner}_Free); }}");
+            headerSb.AppendLine("#endif");
+            headerSb.AppendLine($"#ifndef CS2SX_LIST_{inner}_LIST_DEFINED");
+            headerSb.AppendLine($"#define CS2SX_LIST_{inner}_LIST_DEFINED");
+            headerSb.AppendLine($"CS2SX_LIST_DEFINE_HOOK({inner}, {inner}*, {inner}_CKeep, {inner}_CDrop)");
+            headerSb.AppendLine("#endif");
         }
 
         foreach (var dg in _collector.ListOfDelegateInstantiations.OrderBy(s => s))

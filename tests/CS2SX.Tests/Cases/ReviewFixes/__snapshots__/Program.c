@@ -489,7 +489,7 @@ void ReviewFixesApp_OnInit(ReviewFixesApp* self)
     const char* _ps_35 = _sb8;
     printf("%s\n", _ps_35 ? _ps_35 : "");
     CS2SX_LINE(54);
-    int big = INT_MAX;
+    int volatile big = INT_MAX;
     CS2SX_LINE(55);
     {
         CS2SX_ExFrame _exf_36;
@@ -518,7 +518,7 @@ void ReviewFixesApp_OnInit(ReviewFixesApp* self)
         }
     }
     CS2SX_LINE(56);
-    int small = INT_MIN;
+    int volatile small = INT_MIN;
     CS2SX_LINE(57);
     {
         CS2SX_ExFrame _exf_37;

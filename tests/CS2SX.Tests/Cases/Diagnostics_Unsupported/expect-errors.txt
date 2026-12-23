@@ -1,7 +1,6 @@
 # One substring per line: an error CS2SX must report for Program.cs.
 Program.cs(23): foreach über einen Range wird nur mit Start und Ende ohne ^
 Program.cs(26): Dieser Range (a..b) wird nicht unterstützt
-Program.cs(29): Dieser with-Ausdruck wird nicht unterstützt
 Program.cs(31): Die lokale Funktion Sq verwendet lokale Variablen
 Program.cs(34): LINQ-Abfragesyntax
 Program.cs(36): Dieser Collection-Ausdruck wird nicht unterstützt

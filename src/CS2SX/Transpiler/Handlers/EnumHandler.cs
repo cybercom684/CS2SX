@@ -28,6 +28,28 @@ public sealed class EnumHandler : InvocationHandlerBase
         List<string> args, TranspilerContext ctx,
         Func<SyntaxNode?, string> writeExpr, out string result)
     {
+        // Enum.GetValues<Shape>() is written with type arguments: compare the name alone.
+        if (inv.Expression is MemberAccessExpressionSyntax { Expression: var recv, Name: GenericNameSyntax g }
+            && recv.ToString() is "Enum" or "System.Enum")
+            calleeStr = "Enum." + g.Identifier.Text;
+
+        // The members of an enum declared in another file (EnumDefs only knows this one's).
+        if (calleeStr.StartsWith("Enum.", StringComparison.Ordinal) && EnumTypeOf(inv, ctx) is { } known
+            && !ctx.EnumDefs.ContainsKey(known.Name))
+            ctx.EnumDefs[known.Name] = known.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).Select(f => f.Name).ToList();
+
+        // ── Enum.GetValues / GetNames: arrays with length header (arr.Length works) ──
+        if (calleeStr is "Enum.GetValues" or "Enum.GetValuesAsUnderlyingType" or "Enum.GetNames"
+            && EnumTypeOf(inv, ctx) is { } enumSym)
+        {
+            var fields = enumSym.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToList();
+            var cEnum = TypeRegistry.MapType(enumSym.Name);
+            result = calleeStr == "Enum.GetNames"
+                ? ArrayModel.FromInit("const char*", fields.Select(f => "\"" + f.Name + "\"").ToList())
+                : ArrayModel.FromInit(cEnum, fields.Select(f => TypeRegistry.EnumMemberCName(enumSym.Name, f.Name)).ToList());
+            return true;
+        }
+
         // ── Enum.GetValues ────────────────────────────────────────────────────
         if (calleeStr is "Enum.GetValues" or "Enum.GetValuesAsUnderlyingType")
         {
@@ -83,6 +105,23 @@ public sealed class EnumHandler : InvocationHandlerBase
         return NotHandled(out result);
     }
 
+    /// The enum type of Enum.X<T>(…) or Enum.X(typeof(T), …), from the semantic model.
+    private static INamedTypeSymbol? EnumTypeOf(InvocationExpressionSyntax inv, TranspilerContext ctx)
+    {
+        if (ctx.SemanticModel == null) return null;
+        try
+        {
+            if (ctx.SemanticModel.GetSymbolInfo(inv).Symbol is IMethodSymbol { TypeArguments.Length: 1 } m
+                && m.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Enum } t1)
+                return t1;
+            if (inv.ArgumentList.Arguments.Count > 0 && inv.ArgumentList.Arguments[0].Expression is TypeOfExpressionSyntax tof
+                && ctx.SemanticModel.GetTypeInfo(tof.Type).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } t2)
+                return t2;
+        }
+        catch { }
+        return null;
+    }
+
     private static string HandleGetValues(InvocationExpressionSyntax inv,
         List<string> args, TranspilerContext ctx)
     {
@@ -122,6 +161,8 @@ public sealed class EnumHandler : InvocationHandlerBase
         string? enumTypeName = null;
         if (inv.Expression is GenericNameSyntax gn && gn.TypeArgumentList.Arguments.Count > 0)
             enumTypeName = gn.TypeArgumentList.Arguments[0].ToString().Trim();
+        else if (inv.Expression is MemberAccessExpressionSyntax { Name: GenericNameSyntax mgn } && mgn.TypeArgumentList.Arguments.Count > 0)
+            enumTypeName = mgn.TypeArgumentList.Arguments[0].ToString().Trim();
         else if (args.Count >= 2
               && inv.ArgumentList.Arguments[0].Expression is TypeOfExpressionSyntax tof2)
         {

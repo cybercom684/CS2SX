@@ -39,7 +39,7 @@ public sealed class RegexHandler : InvocationHandlerBase
             {
                 if (args.Count < 2) { result = "\"\""; return true; }
                 var buf = ctx.NextStringBuf();
-                ctx.WriteLine($"CS2SX_Regex_Match({args[0]}, {args[1]}, {buf}, sizeof({buf}));");
+                ctx.WriteLine($"CS2SX_Regex_Match({args[0]}, {args[1]}, {buf}, CS2SX_STRBUF_SIZE);");
                 result = buf;
                 return true;
             }
@@ -48,7 +48,7 @@ public sealed class RegexHandler : InvocationHandlerBase
                 if (args.Count < 3) { result = args.Count > 0 ? args[0] : "\"\""; return true; }
             {
                 var buf = ctx.NextStringBuf(1024);
-                ctx.WriteLine($"CS2SX_Regex_Replace({args[0]}, {args[1]}, {args[2]}, {buf}, sizeof({buf}));");
+                ctx.WriteLine($"CS2SX_Regex_Replace({args[0]}, {args[1]}, {args[2]}, {buf}, CS2SX_STRBUF_SIZE);");
                 result = buf;
                 return true;
             }
@@ -93,7 +93,7 @@ public sealed class RegexHandler : InvocationHandlerBase
             case "Matches":
             {
                 var buf = ctx.NextStringBuf();
-                ctx.WriteLine($"CS2SX_Regex_Match({input}, {rxObj}->pattern, {buf}, sizeof({buf}));");
+                ctx.WriteLine($"CS2SX_Regex_Match({input}, {rxObj}->pattern, {buf}, CS2SX_STRBUF_SIZE);");
                 result = buf;
                 return true;
             }
@@ -102,7 +102,7 @@ public sealed class RegexHandler : InvocationHandlerBase
             {
                 var replacement = args.Count > 1 ? args[1] : "\"\"";
                 var buf = ctx.NextStringBuf(1024);
-                ctx.WriteLine($"CS2SX_Regex_Replace({input}, {rxObj}->pattern, {replacement}, {buf}, sizeof({buf}));");
+                ctx.WriteLine($"CS2SX_Regex_Replace({input}, {rxObj}->pattern, {replacement}, {buf}, CS2SX_STRBUF_SIZE);");
                 result = buf;
                 return true;
             }

@@ -1,0 +1,16 @@
+1 big 42|int 3|str 3|null|other
+2 eckig 2 3
+3 Read, Write True True
+4 Wuff 4 True Dog { Name = Bello, Age = 4 }
+5 Game over at 99 99
+6 11
+7 3 6
+8 4.25 True 0.05 4.25
+9 1 9 55 abab 6
+10 1 0
+11 -1 True False
+a1b2 12
+13 stop
+14 7 2 3 6
+15 7
+done
