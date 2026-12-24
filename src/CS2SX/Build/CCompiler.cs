@@ -98,6 +98,8 @@ public sealed class CCompiler
         // ── Compile (parallel, cached by content hash) ───────────────────────
         var hashes = new FileHashCache();
         var flagsHash = Hash(compileFlags + "|" + gcc);
+        var shared = SharedObjectCache.Open(compileFlags, gcc, includeDir, projectDir,
+            new[] { Path.Combine(libnxLib, "libnx.a"), Path.Combine(libnxLib, "libdeko3d.a") }, hashes);
         var objects = new string[units.Count];
         var failures = new ConcurrentBag<string>();
         int compiled = 0, cached = 0;
@@ -119,6 +121,17 @@ public sealed class CCompiler
                     return;
                 }
 
+                // Runtime files are the same in every project: another project may have
+                // compiled this one already (shared cache, checked by content).
+                bool sharable = shared != null && unit.LibName == null
+                    && Path.GetFileName(unit.Source).StartsWith("rt_", StringComparison.Ordinal);
+                if (sharable && shared!.TryRestore(unit.Source, obj, depFile))
+                {
+                    File.WriteAllText(keyFile, InputKey(unit.Source, depFile, flagsHash, hashes));
+                    Interlocked.Increment(ref cached);
+                    return;
+                }
+
                 try
                 {
                     ProcessRunner.Run(gcc,
@@ -126,6 +139,7 @@ public sealed class CCompiler
                         "GCC");
                     File.WriteAllText(keyFile, InputKey(unit.Source, depFile, flagsHash, hashes));
                     Interlocked.Increment(ref compiled);
+                    if (sharable) shared!.Store(unit.Source, obj, depFile);
                 }
                 catch (Exception ex)
                 {
@@ -235,6 +249,123 @@ public sealed class CCompiler
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    /// <summary>
+    /// Objects of the runtime files (rt_*.c), shared between projects: they compile to
+    /// the same object in every project, so a new project (or a clean build) takes them
+    /// from here instead of compiling ~20 files again.
+    ///
+    /// An entry is found by the compile flags (project paths replaced), the compiler, the
+    /// libnx/deko3d libraries, the file name and its content; it is used only when every
+    /// header it included still has the same content. Location: CS2SX_OBJ_CACHE, else
+    /// %LOCALAPPDATA%/cs2sx/objcache; CS2SX_OBJ_CACHE=off turns it off.
+    /// </summary>
+    private sealed class SharedObjectCache
+    {
+        private const string OutToken = "@CS2SX_OUT@";
+        private readonly string _root;
+        private readonly string _baseKey;
+        private readonly string _outDir;
+        private readonly string? _projectDir;
+        private readonly FileHashCache _hashes;
+
+        private SharedObjectCache(string root, string baseKey, string outDir, string? projectDir, FileHashCache hashes)
+        {
+            _root = root; _baseKey = baseKey; _outDir = outDir; _projectDir = projectDir; _hashes = hashes;
+        }
+
+        public static SharedObjectCache? Open(string compileFlags, string gcc, string outDir, string? projectDir,
+            IEnumerable<string> libraries, FileHashCache hashes)
+        {
+            try
+            {
+                var setting = Environment.GetEnvironmentVariable("CS2SX_OBJ_CACHE");
+                if (string.Equals(setting, "off", StringComparison.OrdinalIgnoreCase)) return null;
+                var root = !string.IsNullOrEmpty(setting) ? setting
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cs2sx", "objcache");
+                Directory.CreateDirectory(root);
+                var flags = compileFlags.Replace(Path.GetFullPath(outDir), OutToken, StringComparison.OrdinalIgnoreCase);
+                if (projectDir != null)
+                    flags = flags.Replace(Path.GetFullPath(projectDir), "@CS2SX_PROJECT@", StringComparison.OrdinalIgnoreCase);
+                var libs = string.Join("|", libraries.Select(l => hashes.Get(l)));
+                return new SharedObjectCache(root, Hash(flags + "|" + gcc + "|" + libs), Path.GetFullPath(outDir), projectDir, hashes);
+            }
+            catch { return null; }   // no cache is never an error
+        }
+
+        private string EntryDir(string source) =>
+            Path.Combine(_root, Hash(_baseKey + "|" + Path.GetFileName(source) + "|" + _hashes.Get(source))[..32]);
+
+        /// Dependencies with the output folder replaced; null when one lies elsewhere
+        /// in the project (then the object belongs to this project only).
+        private List<string>? NormalizedDeps(string source, string depFile)
+        {
+            var list = new List<string>();
+            foreach (var dep in ParseDeps(depFile))
+            {
+                if (PathEquals(dep, source)) continue;
+                var full = Path.GetFullPath(dep);
+                if (full.StartsWith(_outDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    list.Add(OutToken + full[_outDir.Length..].Replace('\\', '/'));
+                else if (_projectDir != null && full.StartsWith(Path.GetFullPath(_projectDir), StringComparison.OrdinalIgnoreCase))
+                    return null;
+                else
+                    list.Add(full);
+            }
+            return list;
+        }
+
+        private string Resolve(string dep) =>
+            dep.StartsWith(OutToken, StringComparison.Ordinal)
+                ? Path.GetFullPath(_outDir + dep[OutToken.Length..])
+                : dep;
+
+        private string ContentKey(IEnumerable<string> deps) =>
+            Hash(string.Join("|", deps.Select(d => d + "=" + _hashes.Get(Resolve(d)))));
+
+        public bool TryRestore(string source, string obj, string depFile)
+        {
+            try
+            {
+                var dir = EntryDir(source);
+                var cObj = Path.Combine(dir, "obj.o");
+                var cDeps = Path.Combine(dir, "deps.txt");
+                var cKey = Path.Combine(dir, "key.txt");
+                if (!File.Exists(cObj) || !File.Exists(cDeps) || !File.Exists(cKey)) return false;
+                var deps = File.ReadAllLines(cDeps).Where(l => l.Length > 0).ToList();
+                if (ContentKey(deps) != File.ReadAllText(cKey)) return false;
+
+                File.Copy(cObj, obj, overwrite: true);
+                // a make-style dependency file with this project's paths, for the local key
+                var sb = new StringBuilder();
+                sb.Append(obj.Replace(" ", "\\ ")).Append(": ").Append(source.Replace(" ", "\\ "));
+                foreach (var d in deps) sb.Append(" \\\n ").Append(Resolve(d).Replace(" ", "\\ "));
+                File.WriteAllText(depFile, sb.Append('\n').ToString());
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public void Store(string source, string obj, string depFile)
+        {
+            try
+            {
+                var deps = NormalizedDeps(source, depFile);
+                if (deps == null) return;
+                var dir = EntryDir(source);
+                if (Directory.Exists(dir)) return;
+                // written next to the entry, then renamed: parallel builds see all or nothing
+                var tmp = dir + ".tmp" + Guid.NewGuid().ToString("N")[..8];
+                Directory.CreateDirectory(tmp);
+                File.Copy(obj, Path.Combine(tmp, "obj.o"));
+                File.WriteAllLines(Path.Combine(tmp, "deps.txt"), deps);
+                File.WriteAllText(Path.Combine(tmp, "key.txt"), ContentKey(deps));
+                try { Directory.Move(tmp, dir); }
+                catch { try { Directory.Delete(tmp, recursive: true); } catch { } }
+            }
+            catch { }
+        }
     }
 
     /// Content hashes of files, computed at most once per build.

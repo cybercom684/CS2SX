@@ -16,8 +16,7 @@ public class DiagnosticsTests
     public void Check_reports_expected_warnings(string name)
     {
         var tc = TestCase.Get(name);
-        var csproj = tc.CreateProject("check");
-        var result = Cs2sxCli.Run(Path.GetDirectoryName(csproj)!, "check", csproj);
+        var result = CaseBuild.Get(CaseBuild.Kind.Check, name).Cli;
 
         var expected = File.ReadAllLines(ExpectFile(tc))
             .Select(l => l.Trim())
@@ -35,8 +34,7 @@ public class DiagnosticsTests
     public void Check_reports_expected_errors(string name)
     {
         var tc = TestCase.Get(name);
-        var csproj = tc.CreateProject("check");
-        var result = Cs2sxCli.Run(Path.GetDirectoryName(csproj)!, "check", csproj);
+        var result = CaseBuild.Get(CaseBuild.Kind.Check, name).Cli;
 
         Assert.True(result.ExitCode != 0, $"check must fail for '{name}':\n{result}");
         foreach (var e in tc.ExpectedErrors)

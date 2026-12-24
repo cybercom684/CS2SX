@@ -17,10 +17,9 @@ public class CompileTests
     public void Builds_nro(string name)
     {
         var tc = TestCase.Get(name);
-        var csproj = tc.CreateProject("compile");
-        var projectDir = Path.GetDirectoryName(csproj)!;
-        var result = Cs2sxCli.Run(projectDir, "build", csproj);
-        var nro = Path.Combine(projectDir, name + ".nro");
+        var build = CaseBuild.Get(name);   // shared with the runtime tests
+        var result = build.Cli;
+        var nro = build.Nro;
 
         if (tc.ExpectsErrors)
         {

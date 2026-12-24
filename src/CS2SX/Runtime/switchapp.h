@@ -406,6 +406,10 @@ static inline CS2SX_TimeInfo CS2SX_GetTime(void)
 }
 
 // ============================================================================
+// Test bundle hook (rt_switchforms.c): non-null only in the test harness's bundle,
+// where it ends one case's frame loop.
+extern int (*g_cs2sx_bundle_hook)(void);
+
 // SwitchApp_Run
 // ============================================================================
 
@@ -494,6 +498,8 @@ static inline void SwitchApp_Run(SwitchApp* self)
         if (self->kDown & HidNpadButton_Plus)
             break;
         if (g_cs2sx_want_exit)
+            break;
+        if (g_cs2sx_bundle_hook && g_cs2sx_bundle_hook())
             break;
     }
 

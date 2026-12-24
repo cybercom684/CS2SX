@@ -33,6 +33,21 @@ Without `CS2SX_RYUJINX` they are skipped. How it works: the case is built with
 output. Apps keep running in their frame loop, so the file holds the *first* lines of
 the output — keep it to what is deterministic (no timers, no network addresses).
 
+**All cases in one emulator start.** Ryujinx needs ~15 s to start, the cases well
+under a second each, so the harness (`Harness/Bundle.cs`) links every runtime case into
+one `.nro`: each case's own objects become one object in which only its `main` stays
+global (renamed `cs2sx_case_N`), the runtime objects are linked once, and a generated
+`main` runs the cases one after another with a marker line before and after each. The
+frame loop ends a case once it has printed its expected lines (or after 20 s).
+A case that crashes the bundle (`UncaughtException`) is skipped and the rest continue in
+a new bundle; a case missing from the bundle or printing something else there runs on
+its own, and that run decides. `CS2SX_NO_BUNDLE=1` starts the emulator once per case.
+The bundle's output is in `%TEMP%/cs2sx-tests/bundle/bundle*.log`, with the time each
+case took.
+
+Every case is built once per test run, shared by `CompileTests`, `RuntimeTests` and the
+bundle; builds, transpiles and checks of all cases start in parallel in the background.
+
 To record the output of every case that prints something:
 
 ```bash

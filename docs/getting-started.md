@@ -143,6 +143,8 @@ sind nur Build-Ordner (`bin/`, `obj/`, `cs2sx_out/`) und Stub-Ordner von `addLib
 
 Nur geänderte Dateien werden neu transpiliert. Bei Änderungen an Generics oder Interfaces triggert CS2SX automatisch einen vollständigen Rebuild der abhängigen Dateien.
 
+Die C-Laufzeit (rund 20 Dateien) ist in jedem Projekt gleich. CS2SX kompiliert sie deshalb nur einmal und legt die Objektdateien in einem gemeinsamen Cache ab (`%LOCALAPPDATA%/cs2sx/objcache`, unter Linux/macOS `~/.local/share/cs2sx/objcache`). Der erste Build eines neuen Projekts ist so etwa doppelt so schnell. Ein Eintrag wird nur verwendet, wenn Quelltext, alle eingebundenen Header, die Compiler-Flags und libnx unverändert sind. `CS2SX_OBJ_CACHE=<Ordner>` legt den Cache woanders ab, `CS2SX_OBJ_CACHE=off` schaltet ihn ab.
+
 ---
 
 ## Zwei App-Modi

@@ -15,10 +15,9 @@ public class TranspileTests
     public void Transpiles_and_matches_snapshot(string name)
     {
         var tc = TestCase.Get(name);
-        var csproj = tc.CreateProject("transpile");
-        var projectDir = Path.GetDirectoryName(csproj)!;
-
-        var result = Cs2sxCli.Run(projectDir, "build", csproj, "--transpile-only");
+        var run = CaseBuild.Get(CaseBuild.Kind.Transpile, name);   // all cases run in parallel
+        var projectDir = run.ProjectDir;
+        var result = run.Cli;
 
         if (tc.ExpectsErrors)
         {

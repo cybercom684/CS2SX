@@ -22,6 +22,11 @@ static devoptab_t s_cs2sx_test_stdout;
 static char s_cs2sx_test_line[1024];
 static size_t s_cs2sx_test_len;
 
+// Test bundle (tests/CS2SX.Tests, many cases in one .nro): lines printed so far, and
+// a hook SwitchApp_Run asks after every frame whether the case is done. Unused otherwise.
+int g_cs2sx_test_lines = 0;
+int (*g_cs2sx_bundle_hook)(void) = 0;
+
 static ssize_t cs2sx_test_write(struct _reent* r, void* fd, const char* ptr, size_t len)
 {
     for (size_t i = 0; i < len; i++)
@@ -30,6 +35,7 @@ static ssize_t cs2sx_test_write(struct _reent* r, void* fd, const char* ptr, siz
         {
             svcOutputDebugString(s_cs2sx_test_line, s_cs2sx_test_len);
             s_cs2sx_test_len = 0;
+            g_cs2sx_test_lines++;
         }
         else if (ptr[i] != '\r' && s_cs2sx_test_len < sizeof(s_cs2sx_test_line))
             s_cs2sx_test_line[s_cs2sx_test_len++] = ptr[i];
