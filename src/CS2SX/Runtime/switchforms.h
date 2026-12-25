@@ -13,36 +13,78 @@ extern char _cs2sx_strbuf[1024];
 // Arrays (C# T[])
 //
 // A C# array is a plain C pointer to its first element (so a[i] is ordinary C
-// indexing), preceded in memory by a 16-byte header that carries the length:
+// indexing), preceded in memory by a 32-byte header that carries the length:
 //
 //     [ CS2SX_ArrHdr | e0 | e1 | ... ]
 //                      ^-- T* the program works with
 //
 // a.Length → CS2SX_ArrLen(a) works wherever the array travels: parameters,
-// fields, return values. The 16-byte header keeps the elements 16-aligned.
+// fields, return values. The 32-byte header keeps the elements 16-aligned.
 // Arrays are created by the transpiler via
 //   CS2SX_ArrNew(n, sizeof(T))                 heap, zero-initialised (new T[n])
 //   CS2SX_ArrFromInit((T[]){...}, n, sizeof(T)) heap copy of an initializer
+//   CS2SX_ArrNewOwn / CS2SX_ArrFromInitOwn     the same for elements it owns
 //   CS2SX_ARR_LOCAL(T, name, n, ...)           stack array for non-escaping locals
+//
+// Heap arrays are reference-counted like lists: a new array belongs to the
+// current frame (released at the start of the next one); fields, collections,
+// closures and other arrays that keep it take their own reference
+// (CS2SX_Arr_Retain / CS2SX_Arr_Free). An array whose elements are references
+// (objects, collections, delegates, strings, arrays) holds one per element:
+// `keep` takes it when an element is copied in by the runtime (Resize, Copy,
+// Fill), `drop` gives it up when the array dies.
 // The magic word lets CS2SX_ArrLen return 0 instead of garbage for a pointer that
 // was not created as a C# array (e.g. raw native memory).
 // ============================================================================
 
 #define CS2SX_ARR_MAGIC       0xA77A1A5Eu   // heap array (owned, freeable)
 #define CS2SX_ARR_MAGIC_STACK 0xA77A57ACu   // stack array (never freed)
+#define CS2SX_ARR_MAGIC_DEAD  0xA77ADEADu   // freed heap array (use after free)
+
+typedef void* (*CS2SX_ArrKeepFn)(void* elem);
 
 typedef struct CS2SX_ArrHdr
 {
     u32 magic;
     s32 length;
-    u64 _reserved;
+    s32 rc;                    // references (heap arrays only)
+    u32 _pad;
+    CS2SX_ArrKeepFn keep;      // element references: take one (NULL: plain values)
+    void (*drop)(void* elem);  // element references: give one up
 } CS2SX_ArrHdr;
 
+/// A heap array with one reference that belongs to the caller (runtime-internal
+/// owners such as Texture.Pixels; released with CS2SX_ArrFree).
+void* CS2SX_ArrAlloc(int count, size_t elemSize);
+/// new T[n]: a heap array whose reference belongs to the current frame.
 void* CS2SX_ArrNew(int count, size_t elemSize);
+/// new T[n] for elements the array owns (keep/drop: see CS2SX_ArrHdr).
+void* CS2SX_ArrNewOwn(int count, size_t elemSize, CS2SX_ArrKeepFn keep, void (*drop)(void*));
+void* CS2SX_Arr_Retain(void* a);
+/// Gives up one reference; the last one frees the array and its elements' references.
+void CS2SX_Arr_Free(void* a);
 
 static inline void* CS2SX_ArrFromInit(const void* src, int count, size_t elemSize)
 {
     void* a = CS2SX_ArrNew(count, elemSize);
+    if (a && src && count > 0) memcpy(a, src, (size_t)count * elemSize);
+    return a;
+}
+
+/// The reference an owning array takes for an element copied into it (v unchanged
+/// for arrays of plain values).
+static inline void* CS2SX_ArrKeep(void* a, void* v)
+{
+    const CS2SX_ArrHdr* h = (const CS2SX_ArrHdr*)a - 1;
+    return (v && h->keep) ? h->keep(v) : v;
+}
+
+/// An initializer whose elements already carry their references (retained objects,
+/// owned string copies).
+static inline void* CS2SX_ArrFromInitOwn(const void* src, int count, size_t elemSize,
+                                         CS2SX_ArrKeepFn keep, void (*drop)(void*))
+{
+    void* a = CS2SX_ArrNewOwn(count, elemSize, keep, drop);
     if (a && src && count > 0) memcpy(a, src, (size_t)count * elemSize);
     return a;
 }
@@ -64,6 +106,8 @@ static inline void CS2SX_ArrCheck(const void* a, int i)
     if ((h->magic == CS2SX_ARR_MAGIC || h->magic == CS2SX_ARR_MAGIC_STACK)
         && __builtin_expect((unsigned)i >= (unsigned)h->length, 0))
         CS2SX_ThrowIndexOutOfRange();
+    if (__builtin_expect(h->magic == CS2SX_ARR_MAGIC_DEAD, 0))
+        CS2SX_ThrowInvalidOp("CS2SX: array used after it was freed (please report this bug)");
 }
 
 /// a[i] with the check, still an lvalue (a[i] = v, a[i]++, &a[i]); a and i are
@@ -103,12 +147,18 @@ void CS2SX_StrDrop(const char* s);
     __typeof__(*_cs2sx_p) _cs2sx_o = *_cs2sx_p; \
     *_cs2sx_p = _cs2sx_n; CS2SX_ReleaseLater(_cs2sx_o, (CS2SX_FreeFn)Root##_Free); _cs2sx_n; })
 
-/// Frees a heap array created by CS2SX_ArrNew/CS2SX_ArrFromInit (NULL-safe).
-void CS2SX_ArrFree(void* a);
+/// Gives up one reference to a heap array (NULL-safe; stack arrays are ignored).
+#define CS2SX_ArrFree(a) CS2SX_Arr_Free((void*)(a))
 
-/// Array.Resize: a new heap array of newCount elements holding the first
-/// min(old, new) elements; the old array is freed if it was a heap array.
+/// Array.Resize: a new heap array (the frame's) of newCount elements holding the
+/// first min(old, new) elements. The old array is left to its owners.
 void* CS2SX_ArrResize(void* a, int newCount, size_t elemSize);
+
+/// Array.Copy for any element type: memmove for plain values, element references
+/// taken/given up for owning arrays.
+void CS2SX_ArrCopy(const void* src, int si, void* dst, int di, int n, size_t elemSize);
+/// Array.Fill / Array.Clear for arrays of references.
+void CS2SX_ArrFillRef(void* a, void* v, int start, int n);
 
 /// Stack-allocated array with a header, for locals that never leave their method.
 /// Usage: CS2SX_ARR_LOCAL(int, grid, 4);  CS2SX_ARR_LOCAL(int, d, 3, 9, 4, 7);
@@ -733,6 +783,8 @@ static inline void List_##N##_Reverse(List_##N* l) {                            
 #define CS2SX_IFACE_KEEP(x) ((__typeof__(x))CS2SX_Iface_Retain(x))
 #define CS2SX_IFACE_DROP(x) CS2SX_Iface_Drop(x)
 #define CS2SX_OBJ_KEEP(x)   CS2SX_Obj_Retain(x)
+#define CS2SX_ARR_KEEP(x)   ((__typeof__(x))CS2SX_Arr_Retain((void*)(x)))
+#define CS2SX_ARR_DROP(x)   CS2SX_ReleaseLater((void*)(x), CS2SX_Arr_Free)
 #define CS2SX_OBJ_DROP(x)   CS2SX_Obj_Drop(x)
 
 // ── List<T> für Pointer-Typen (User-Klassen) ─────────────────────────────────

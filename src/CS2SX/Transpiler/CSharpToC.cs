@@ -469,10 +469,11 @@ public sealed class CSharpToC : CSharpSyntaxWalker
         {
             if (array)
             {
-                // Array fields: every element is a reference of the object.
-                _ctx.WriteLine($"for (int _ai = 0; {expr} && _ai < CS2SX_ArrLen({expr}); _ai++) {{");
-                _ctx.WriteLine($"    if (visit) visit((void*){expr}[_ai], &{kind});");
-                _ctx.WriteLine($"    else if ({expr}[_ai]) {{ void* _o = (void*){expr}[_ai]; {expr}[_ai] = NULL; {release}(_o); }} }}");
+                // Array fields: every element is a reference of the object (visit); giving
+                // them up releases the array, which releases its elements when no one else
+                // holds it.
+                _ctx.WriteLine($"if (visit) {{ for (int _ai = 0; {expr} && _ai < CS2SX_ArrLen({expr}); _ai++) visit((void*){expr}[_ai], &{kind}); }}");
+                _ctx.WriteLine($"else if ({expr}) {{ void* _o = (void*){expr}; {expr} = NULL; CS2SX_ArrFree(_o); }}");
                 continue;
             }
             _ctx.WriteLine($"if (visit) visit((void*){expr}, &{kind});");
@@ -662,25 +663,16 @@ public sealed class CSharpToC : CSharpSyntaxWalker
             // Nullable value types are inline value structs — nothing to free.
             if (NullableHandler.IsNullable(csType)) continue;
 
-            // Array fields are header arrays (CS2SX_ArrNew): the allocation starts at the
-            // header before the pointer, so plain free() would corrupt the heap.
-            // CS2SX_ArrFree also leaves stack/static arrays alone.
+            // Array fields hold one reference to their (reference-counted) array; the
+            // array gives up its elements' references when its last one goes.
+            // (Stack/static arrays are left alone by CS2SX_ArrFree.)
             if (csType.EndsWith("[]"))
             {
-                var elemRoot = TypeRegistry.ArcRoot(csType[..^2].TrimEnd('?'));
                 foreach (var v in field.Declaration.Variables)
                 {
                     var fieldName = v.Identifier.Text.TrimStart('_');
                     var prefix = TypeRegistry.HasNoPrefix(fieldName) ? "" : "f_";
                     var arr = $"self->{prefix}{fieldName}";
-                    // The array holds a reference per element (reference-counted classes,
-                    // collections).
-                    if (elemRoot != null)
-                        _ctx.WriteLine($"for (int _ai = 0; _ai < CS2SX_ArrLen({arr}); _ai++) {elemRoot}_Free(({elemRoot}*){arr}[_ai]);");
-                    else if (Arc.CollectionPrefix(csType[..^2]) is { } elemColl)
-                        _ctx.WriteLine($"for (int _ai = 0; _ai < CS2SX_ArrLen({arr}); _ai++) {elemColl}_Free({arr}[_ai]);");
-                    else if ((FieldSymbolType(field) as IArrayTypeSymbol)?.ElementType is { } arrElem && Arc.RcValue(arrElem) is { } arrRc)
-                        _ctx.WriteLine($"for (int _ai = 0; _ai < CS2SX_ArrLen({arr}); _ai++) {arrRc.free}({arr}[_ai]);");
                     _ctx.WriteLine($"CS2SX_ArrFree({arr}); {arr} = NULL;");
                 }
                 continue;

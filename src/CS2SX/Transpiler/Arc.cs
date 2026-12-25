@@ -35,7 +35,8 @@ internal static class Arc
         sym != null && !sym.IsRecord && Root(sym) != null;
 
     /// C prefix of a reference-counted collection type (List_int, Dict_str_Node,
-    /// Stack_float, HashSet_Item, StringBuilder), or null for any other type.
+    /// Stack_float, HashSet_Item, StringBuilder, and CS2SX_Arr for one-dimensional
+    /// arrays), or null for any other type.
     public static string? CollectionPrefix(ITypeSymbol? t)
     {
         if (t == null || t is IErrorTypeSymbol) return null;
@@ -46,6 +47,7 @@ internal static class Arc
     public static string? CollectionPrefix(string cs)
     {
         cs = cs.Trim().TrimEnd('?');
+        if (IsHeapArray(cs)) return "CS2SX_Arr";
         if (TypeRegistry.IsStringBuilder(cs)) return "StringBuilder";
         if (TypeRegistry.IsList(cs))
         {
@@ -81,6 +83,27 @@ internal static class Arc
     }
 
     public static bool IsDelegate(ITypeSymbol? t) => t?.TypeKind == TypeKind.Delegate;
+
+    /// A one-dimensional C# array (T[]): a header array, reference-counted like a list.
+    public static bool IsHeapArray(string cs)
+    {
+        cs = cs.Trim().TrimEnd('?');
+        return cs.EndsWith("[]", StringComparison.Ordinal) && cs.Length > 2;
+    }
+
+    /// (keep, drop) arguments of CS2SX_ArrNewOwn for an array whose elements have the
+    /// C# type <paramref name="elemCs"/> and hold a reference each, or null for plain
+    /// values (numbers, structs, enums).
+    public static string? ElementOwnership(string elemCs)
+    {
+        elemCs = elemCs.Trim().TrimEnd('?');
+        const string K = "(CS2SX_ArrKeepFn)", D = "(void (*)(void*))";
+        if (elemCs == "string") return $"{K}CS2SX_StrOwn, {D}CS2SX_StrDrop";
+        if (TypeRegistry.ArcRoot(elemCs) is { } r) return $"{K}{r}_Retain, {D}{r}_Free";
+        if (CollectionPrefix(elemCs) is { } p) return $"{K}{p}_Retain, {D}{p}_Free";
+        if (RcValue(elemCs) is { } rc) return $"{K}{rc.retain}, {D}{rc.free}";
+        return null;
+    }
 
     /// An interface of the project (an IFace* value made by Class_as_IFace).
     public static bool IsInterface(ITypeSymbol? t) =>

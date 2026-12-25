@@ -399,42 +399,43 @@ void ProbeApp_OnInit(ProbeApp* self)
     CS2SX_LINE(39);
     Dict_str_int_Remove(d, "y");
     CS2SX_LINE(40);
-    const char* _first_80 = 0;
-    if (CS2SX_DictLinq_str_int_Keys(d)->count > 0) { _first_80 = List_str_Get(CS2SX_DictLinq_str_int_Keys(d), 0); }
-    __auto_type _src_81 = CS2SX_DictLinq_str_int_Values(d);
-    int _sum_83 = 0;
-    for (int _i_82 = 0; _i_82 < _src_81->count; _i_82++)
-      _sum_83 += List_int_Get(_src_81, _i_82);
+    __auto_type _src_80 = CS2SX_DictLinq_str_int_Keys(d);
+    const char* _first_81 = 0;
+    if (_src_80->count > 0) { _first_81 = List_str_Get(_src_80, 0); }
+    __auto_type _src_82 = CS2SX_DictLinq_str_int_Values(d);
+    int _sum_84 = 0;
+    for (int _i_83 = 0; _i_83 < _src_82->count; _i_83++)
+      _sum_84 += List_int_Get(_src_82, _i_83);
     char* _sb13 = _cs2sx_next_buf();
-    _sb13 = CS2SX_Format(_sb13, "10 %d %s %d %s %d", Dict_str_int_Get(d, "x"), CS2SX_BoolStr(Dict_str_int_ContainsKey(d, "y")), d->count, (CS2SX_DictLinq_str_int_Keys(d)->count > 0 ? _first_80 : (CS2SX_ThrowNoElements(), _first_80)), _sum_83);
-    const char* _ps_84 = _sb13;
-    printf("%s\n", _ps_84 ? _ps_84 : "");
+    _sb13 = CS2SX_Format(_sb13, "10 %d %s %d %s %d", Dict_str_int_Get(d, "x"), CS2SX_BoolStr(Dict_str_int_ContainsKey(d, "y")), d->count, (_src_80->count > 0 ? _first_81 : (CS2SX_ThrowNoElements(), _first_81)), _sum_84);
+    const char* _ps_85 = _sb13;
+    printf("%s\n", _ps_85 ? _ps_85 : "");
     CS2SX_LINE(41);
     int* arr = (int*)CS2SX_ArrFromInit((int[]){ 5, 3, 8, 1 }, 4, sizeof(int));
     CS2SX_LINE(42);
     qsort(arr, 4, sizeof(*arr), _cs2sx_cmp_int);
     CS2SX_LINE(43);
-    for (int _rlo_85 = 0, _rhi_86 = (4) - 1; _rlo_85 < _rhi_86; _rlo_85++, _rhi_86--)
+    for (int _rlo_86 = 0, _rhi_87 = (4) - 1; _rlo_86 < _rhi_87; _rlo_86++, _rhi_87--)
     {
-        int _rtmp_87 = arr[_rlo_85];
-        arr[_rlo_85] = arr[_rhi_86];
-        arr[_rhi_86] = _rtmp_87;
+        int _rtmp_88 = arr[_rlo_86];
+        arr[_rlo_86] = arr[_rhi_87];
+        arr[_rhi_87] = _rtmp_88;
     }
     /* reversed */;
     CS2SX_LINE(44);
-    int _idx_88 = -1;
-    for (int _ii_89 = 0; _ii_89 < 4; _ii_89++)
-        if (arr[_ii_89] == 3) { _idx_88 = _ii_89; break; }
-    int _sum_91 = 0;
-    for (int _i_90 = 0; _i_90 < 4; _i_90++)
-      _sum_91 += arr[_i_90];
-    List_int* _tak_92 = List_int_New();
-    for (int _i_93 = 0; _i_93 < 2 && _i_93 < 4; _i_93++)
-      List_int_Add(_tak_92, arr[_i_93]);
+    int _idx_89 = -1;
+    for (int _ii_90 = 0; _ii_90 < 4; _ii_90++)
+        if (arr[_ii_90] == 3) { _idx_89 = _ii_90; break; }
+    int _sum_92 = 0;
+    for (int _i_91 = 0; _i_91 < 4; _i_91++)
+      _sum_92 += arr[_i_91];
+    List_int* _tak_93 = List_int_New();
+    for (int _i_94 = 0; _i_94 < 2 && _i_94 < 4; _i_94++)
+      List_int_Add(_tak_93, arr[_i_94]);
     char* _sb14 = _cs2sx_next_buf();
-    _sb14 = CS2SX_Format(_sb14, "11 %s %d %s %d %s %d", ({ __auto_type _jl = (arr); int _jn = CS2SX_ArrLen(_jl); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl[_ji])); }), _idx_88, CS2SX_BoolStr(({ __auto_type _ca = (arr); __auto_type _cv = (8); int _cf = 0; for (int _ci = 0; _ci < 4 && !_cf; _ci++) if (_ca[_ci] == _cv) _cf = 1; _cf; })), _sum_91, ({ __auto_type _jl = (_tak_92); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl->data[_ji])); }), 4);
-    const char* _ps_94 = _sb14;
-    printf("%s\n", _ps_94 ? _ps_94 : "");
+    _sb14 = CS2SX_Format(_sb14, "11 %s %d %s %d %s %d", ({ __auto_type _jl = (arr); int _jn = CS2SX_ArrLen(_jl); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl[_ji])); }), _idx_89, CS2SX_BoolStr(({ __auto_type _ca = (arr); __auto_type _cv = (8); int _cf = 0; for (int _ci = 0; _ci < 4 && !_cf; _ci++) if (_ca[_ci] == _cv) _cf = 1; _cf; })), _sum_92, ({ __auto_type _jl = (_tak_93); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl->data[_ji])); }), 4);
+    const char* _ps_95 = _sb14;
+    printf("%s\n", _ps_95 ? _ps_95 : "");
     CS2SX_LINE(45);
     void* rnd = NULL /* Random — use CS2SX_Rand_Next() directly */;
     CS2SX_LINE(46);
@@ -442,65 +443,65 @@ void ProbeApp_OnInit(ProbeApp* self)
     CS2SX_LINE(47);
     char* _sb15 = _cs2sx_next_buf();
     _sb15 = CS2SX_Format(_sb15, "12 %s %s", CS2SX_BoolStr((r >= 10 && r < 20)), CS2SX_BoolStr(((double)CS2SX_Rand_Float() < 1.0)));
-    const char* _ps_95 = _sb15;
-    printf("%s\n", _ps_95 ? _ps_95 : "");
+    const char* _ps_96 = _sb15;
+    printf("%s\n", _ps_96 ? _ps_96 : "");
     CS2SX_LINE(48);
-    List_List_int* _list_96 = List_List_int_New();
-    List_int* _list_97 = List_int_New();
-    List_int_Add(_list_97, 1);
-    List_int_Add(_list_97, 2);
-    List_List_int_Add(_list_96, _list_97);
+    List_List_int* _list_97 = List_List_int_New();
     List_int* _list_98 = List_int_New();
-    List_int_Add(_list_98, 3);
-    List_List_int_Add(_list_96, _list_98);
-    List_List_int* nested = _list_96;
+    List_int_Add(_list_98, 1);
+    List_int_Add(_list_98, 2);
+    List_List_int_Add(_list_97, _list_98);
+    List_int* _list_99 = List_int_New();
+    List_int_Add(_list_99, 3);
+    List_List_int_Add(_list_97, _list_99);
+    List_List_int* nested = _list_97;
     CS2SX_LINE(49);
-    int _sum_100 = 0;
-    for (int _i_99 = 0; _i_99 < nested->count; _i_99++)
-      _sum_100 += (int)_lambda_19(List_List_int_Get(nested, _i_99));
-    List_int* _sm_101 = List_int_New();
-    for (int _i_102 = 0; _i_102 < nested->count; _i_102++)
+    int _sum_101 = 0;
+    for (int _i_100 = 0; _i_100 < nested->count; _i_100++)
+      _sum_101 += (int)_lambda_19(List_List_int_Get(nested, _i_100));
+    List_int* _sm_102 = List_int_New();
+    for (int _i_103 = 0; _i_103 < nested->count; _i_103++)
     {
-        List_int* _e__sm_101 = List_List_int_Get(nested, _i_102);
-        List_int* _sub_103 = _lambda_20(_e__sm_101);
-        if (_sub_103)
+        List_int* _e__sm_102 = List_List_int_Get(nested, _i_103);
+        List_int* _sub_104 = _lambda_20(_e__sm_102);
+        if (_sub_104)
         {
-            for (int _j_104 = 0; _j_104 < _sub_103->count; _j_104++)
-                List_int_Add(_sm_101, List_int_Get(_sub_103, _j_104));
+            for (int _j_105 = 0; _j_105 < _sub_104->count; _j_105++)
+                List_int_Add(_sm_102, List_int_Get(_sub_104, _j_105));
         }
     }
     char* _sb16 = _cs2sx_next_buf();
-    _sb16 = CS2SX_Format(_sb16, "13 %d %d %d %s", nested->count, List_int_Get(List_List_int_Get(nested, 0), 1), _sum_100, ({ __auto_type _jl = (_sm_101); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl->data[_ji])); }));
-    const char* _ps_105 = _sb16;
-    printf("%s\n", _ps_105 ? _ps_105 : "");
+    _sb16 = CS2SX_Format(_sb16, "13 %d %d %d %s", nested->count, List_int_Get(List_List_int_Get(nested, 0), 1), _sum_101, ({ __auto_type _jl = (_sm_102); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(",", _jn, "%d", (int)(_jl->data[_ji])); }));
+    const char* _ps_106 = _sb16;
+    printf("%s\n", _ps_106 ? _ps_106 : "");
     CS2SX_LINE(50);
-    List__Tuple2_str_int* _list_106 = List__Tuple2_str_int_New();
-    List__Tuple2_str_int_Add(_list_106, (_Tuple2_str_int){.item1 = "a", .item2 = 2});
-    List__Tuple2_str_int_Add(_list_106, (_Tuple2_str_int){.item1 = "b", .item2 = 1});
-    List__Tuple2_str_int* tup = _list_106;
+    List__Tuple2_str_int* _list_107 = List__Tuple2_str_int_New();
+    List__Tuple2_str_int_Add(_list_107, (_Tuple2_str_int){.item1 = "a", .item2 = 2});
+    List__Tuple2_str_int_Add(_list_107, (_Tuple2_str_int){.item1 = "b", .item2 = 1});
+    List__Tuple2_str_int* tup = _list_107;
     CS2SX_LINE(51);
-    for (int _si_107 = 1; _si_107 < tup->count; _si_107++)
+    for (int _si_108 = 1; _si_108 < tup->count; _si_108++)
     {
-        _Tuple2_str_int _stmp_109 = tup->data[_si_107];
-        int _sj_108 = _si_107 - 1;
-        while (_sj_108 >= 0 && _lambda_21(tup->data[_sj_108], _stmp_109) > 0)
+        _Tuple2_str_int _stmp_110 = tup->data[_si_108];
+        int _sj_109 = _si_108 - 1;
+        while (_sj_109 >= 0 && _lambda_21(tup->data[_sj_109], _stmp_110) > 0)
         {
-            tup->data[_sj_108+1] = tup->data[_sj_108];
-            _sj_108--;
+            tup->data[_sj_109+1] = tup->data[_sj_109];
+            _sj_109--;
         }
-        tup->data[_sj_108+1] = _stmp_109;
+        tup->data[_sj_109+1] = _stmp_110;
     }
     /* sorted */;
     CS2SX_LINE(52);
     char* _sb17 = _cs2sx_next_buf();
     _sb17 = CS2SX_Format(_sb17, "14 %s %d %s%d", List__Tuple2_str_int_Get(tup, 0).item1, tup->count, List__Tuple2_str_int_Get(tup, 1).item1, List__Tuple2_str_int_Get(tup, 1).item2);
-    const char* _ps_110 = _sb17;
-    printf("%s\n", _ps_110 ? _ps_110 : "");
+    const char* _ps_111 = _sb17;
+    printf("%s\n", _ps_111 ? _ps_111 : "");
     CS2SX_LINE(53);
     char* _sb18 = _cs2sx_next_buf();
     _sb18 = CS2SX_Format(_sb18, "15 %s %s %s %s %s", CS2SX_FmtD((double)(3.5), "F2"), CS2SX_FmtI((long long)(255), 32, "X"), CS2SX_FmtD((double)(0.25), "P0"), CS2SX_FmtI((long long)(1234567), 32, "N0"), CS2SX_DT_ToString(((CS2SX_DateTime)0), "yyyy"));
-    const char* _ps_111 = _sb18;
-    printf("%s\n", _ps_111 ? _ps_111 : "");
+    const char* _ps_112 = _sb18;
+    printf("%s\n", _ps_112 ? _ps_112 : "");
     CS2SX_LINE(54);
     printf("done\n");
 }

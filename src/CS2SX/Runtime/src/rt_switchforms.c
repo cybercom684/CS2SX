@@ -90,34 +90,112 @@ void CS2SX_InstallTestOutput(int console_active)
     setvbuf(stdout, NULL, _IONBF, 0);
 }
 
-void* CS2SX_ArrNew(int count, size_t elemSize)
+_Static_assert(sizeof(CS2SX_ArrHdr) % 16 == 0, "array elements stay 16-aligned");
+
+void* CS2SX_ArrAlloc(int count, size_t elemSize)
 {
     if (count < 0) count = 0;
     CS2SX_ArrHdr* h = (CS2SX_ArrHdr*)calloc(1, sizeof(CS2SX_ArrHdr) + (size_t)count * elemSize);
     if (!h) return NULL;
     h->magic = CS2SX_ARR_MAGIC;
     h->length = count;
+    h->rc = 1;
     return h + 1;
 }
 
-void CS2SX_ArrFree(void* a)
+void* CS2SX_ArrNew(int count, size_t elemSize)
 {
-    if (!a) return;
+    void* a = CS2SX_ArrAlloc(count, elemSize);
+    CS2SX_ReleaseLater(a, CS2SX_Arr_Free);   // the frame's reference
+    return a;
+}
+
+void* CS2SX_ArrNewOwn(int count, size_t elemSize, CS2SX_ArrKeepFn keep, void (*drop)(void*))
+{
+    void* a = CS2SX_ArrNew(count, elemSize);
+    if (a && elemSize == sizeof(void*)) { ((CS2SX_ArrHdr*)a - 1)->keep = keep; ((CS2SX_ArrHdr*)a - 1)->drop = drop; }
+    return a;
+}
+
+static inline CS2SX_ArrHdr* arr_heap(const void* a)
+{
+    if (!a) return NULL;
     CS2SX_ArrHdr* h = (CS2SX_ArrHdr*)a - 1;
-    if (h->magic != CS2SX_ARR_MAGIC) return;   // not ours (or a stack array) — never free
-    h->magic = 0;
+    return h->magic == CS2SX_ARR_MAGIC ? h : NULL;   // stack/static/native: not counted
+}
+
+void* CS2SX_Arr_Retain(void* a)
+{
+    CS2SX_ArrHdr* h = arr_heap(a);
+    if (h) h->rc++;
+    return a;
+}
+
+void CS2SX_Arr_Free(void* a)
+{
+    CS2SX_ArrHdr* h = arr_heap(a);
+    if (!h || --h->rc > 0) return;
+    h->magic = CS2SX_ARR_MAGIC_DEAD;
+    if (h->drop)
+    {
+        void** e = (void**)a;
+        for (int i = 0; i < h->length; i++)
+            if (e[i]) { void* o = e[i]; e[i] = NULL; h->drop(o); }
+    }
     free(h);
 }
 
 void* CS2SX_ArrResize(void* a, int newCount, size_t elemSize)
 {
-    void* r = CS2SX_ArrNew(newCount, elemSize);
+    CS2SX_ArrHdr* old = a ? (CS2SX_ArrHdr*)a - 1 : NULL;
+    void* r = (old && old->keep)
+        ? CS2SX_ArrNewOwn(newCount, elemSize, old->keep, old->drop)
+        : CS2SX_ArrNew(newCount, elemSize);
     if (!r) return a;
-    int keep = CS2SX_ArrLen(a);
-    if (keep > newCount) keep = newCount;
-    if (a && keep > 0) memcpy(r, a, (size_t)keep * elemSize);
-    CS2SX_ArrFree(a);
+    int n = CS2SX_ArrLen(a);
+    if (n > newCount) n = newCount;
+    if (a && n > 0) CS2SX_ArrCopy(a, 0, r, 0, n, elemSize);
     return r;
+}
+
+void CS2SX_ArrCopy(const void* src, int si, void* dst, int di, int n, size_t elemSize)
+{
+    if (!src || !dst) CS2SX_ThrowNullRef();
+    if (n <= 0) return;
+    if (si < 0 || di < 0 || si + n > CS2SX_ArrLen(src) || di + n > CS2SX_ArrLen(dst))
+        CS2SX_ThrowArgOutOfRange("length");
+    const CS2SX_ArrHdr* h = (const CS2SX_ArrHdr*)dst - 1;
+    if (!h->keep || elemSize != sizeof(void*))
+    {
+        memmove((char*)dst + (size_t)di * elemSize, (const char*)src + (size_t)si * elemSize, (size_t)n * elemSize);
+        return;
+    }
+    void* const* s = (void* const*)src;
+    void** d = (void**)dst;
+    // Overlapping copies within one array run in the direction memmove would.
+    bool back = src == dst && di > si;
+    for (int k = 0; k < n; k++)
+    {
+        int j = back ? n - 1 - k : k;
+        void* v = s[si + j];
+        void* old = d[di + j];
+        d[di + j] = v ? h->keep(v) : NULL;
+        if (old) CS2SX_ReleaseLater(old, h->drop);   // may still be read this frame
+    }
+}
+
+void CS2SX_ArrFillRef(void* a, void* v, int start, int n)
+{
+    if (!a) CS2SX_ThrowNullRef();
+    if (start < 0 || n < 0 || start + n > CS2SX_ArrLen(a)) CS2SX_ThrowArgOutOfRange("count");
+    const CS2SX_ArrHdr* h = (const CS2SX_ArrHdr*)a - 1;
+    void** d = (void**)a;
+    for (int i = start; i < start + n; i++)
+    {
+        void* old = d[i];
+        d[i] = (v && h->keep) ? h->keep(v) : v;
+        if (old && h->drop) CS2SX_ReleaseLater(old, h->drop);
+    }
 }
 
 // ── Deferred releases (see CS2SX_ReleaseLater in switchforms.h) ─────────────
@@ -577,9 +655,10 @@ void List_str_Free(List_str* l)
 const char** CS2SX_StrArr_FromList(List_str* l)
 {
     int n = l ? l->count : 0;
-    const char** a = (const char**)CS2SX_ArrNew(n, sizeof(const char*));
-    if (a && n > 0) memcpy((void*)a, l->data, (size_t)n * sizeof(char*));
-    if (l) l->count = 0;   // the strings now belong to the array; the list itself to the frame
+    // The array owns marked copies (CS2SX_StrOwn), dropped with it.
+    const char** a = (const char**)CS2SX_ArrNewOwn(n, sizeof(const char*),
+        (CS2SX_ArrKeepFn)CS2SX_StrOwn, (void (*)(void*))CS2SX_StrDrop);
+    for (int i = 0; a && i < n; i++) a[i] = CS2SX_StrOwn(l->data[i]);
     return a;
 }
 

@@ -9,7 +9,7 @@ static Shape_vtable Square_vtable_instance;
 void Square_Ctor(Square* self, float side)
 {
     CS2SX_TRACE("Square..ctor", "Square.cs");
-    self->f_history = (int*)CS2SX_ArrNew(4, sizeof(int));
+    self->f_history = CS2SX_Arr_Retain((int*)CS2SX_ArrNew(4, sizeof(int)));
     Shape_Ctor((Shape*)self);
     CS2SX_LINE(6);
     self->f_side = side;

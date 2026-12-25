@@ -459,7 +459,7 @@ public sealed class ExpressionWriter : IExpressionWriter
         }
         if (csElem == null && init.Expressions.Count > 0)
             csElem = TypeInferrer.InferCSharpType(init.Expressions[0], _ctx);
-        return ArrayModel.FromInit(ArrayModel.ElemCType(csElem ?? "int"), elems);
+        return ArrayModel.FromInit(ArrayModel.ElemCType(csElem ?? "int"), elems, csElem);
     }
 
     private string WriteFallback(SyntaxNode node)
@@ -2235,6 +2235,11 @@ public sealed class ExpressionWriter : IExpressionWriter
                 && Arc.RcValue(rcArr.ElementType) is { } elemRc && elemLeft.Parent is AssignmentExpressionSyntax rcAsg)
                 return "CS2SX_RC_STORE(" + elemRc.retain + ", " + elemRc.free + ", " + WriteElementAccess(elemLeft) + ", "
                      + Arc.WrapInterface(rcAsg.Right, right, _ctx) + ")";
+            // Strings: the array keeps its own copy (a string built this frame would not
+            // outlive it); the copy it replaces is given up.
+            if (op == "=" && _ctx.SemanticModel?.GetTypeInfo(elemLeft.Expression).Type is IArrayTypeSymbol
+                    { Rank: 1, ElementType.SpecialType: SpecialType.System_String })
+                return "CS2SX_STR_STORE(" + WriteElementAccess(elemLeft) + ", " + right + ")";
             return WriteElementAccess(elemLeft) + " " + op + " " + right;
         }
 
@@ -3317,13 +3322,22 @@ public sealed class ExpressionWriter : IExpressionWriter
         var elemCs = arr.Type.ElementType.ToString().Trim()
                      + string.Concat(arr.Type.RankSpecifiers.Skip(1).Select(r => "[" + new string(',', r.Rank - 1) + "]"));
         var elemC = ArrayModel.ElemCType(elemCs);
+        // (The C# element type for ownership: from the semantic model where it knows it.)
+        string ownCs = elemCs;
+        try
+        {
+            if (_ctx.SemanticModel?.GetTypeInfo(arr).Type is IArrayTypeSymbol at)
+                ownCs = TranspilerContext.FormatTypeSymbol(at.ElementType);
+        }
+        catch { }
+        if (arr.Type.RankSpecifiers.Count > 0 && arr.Type.RankSpecifiers[0].Rank > 1) ownCs = "int";   // multi-dimensional
         if (arr.Initializer != null && arr.Initializer.Expressions.Count > 0)
-            return ArrayModel.FromInit(elemC, arr.Initializer.Expressions.Select(e => Write(e)).ToList());
+            return ArrayModel.FromInit(elemC, arr.Initializer.Expressions.Select(e => Write(e)).ToList(), ownCs);
         if (arr.Type.RankSpecifiers.Count > 0
             && arr.Type.RankSpecifiers[0].Sizes.Count > 0
             && arr.Type.RankSpecifiers[0].Sizes[0] is not OmittedArraySizeExpressionSyntax)
-            return ArrayModel.NewHeap(elemC, Write(arr.Type.RankSpecifiers[0].Sizes[0]));
-        return ArrayModel.NewHeap(elemC, "0");
+            return ArrayModel.NewHeap(elemC, Write(arr.Type.RankSpecifiers[0].Sizes[0]), ownCs);
+        return ArrayModel.NewHeap(elemC, "0", ownCs);
     }
 
     private string WriteImplicitArrayCreation(ImplicitArrayCreationExpressionSyntax implArr)
@@ -3332,7 +3346,7 @@ public sealed class ExpressionWriter : IExpressionWriter
         if (csElem == null && implArr.Initializer?.Expressions.Count > 0)
             csElem = TypeInferrer.InferCSharpType(implArr.Initializer.Expressions[0], _ctx);
         var elems = implArr.Initializer?.Expressions.Select(e => Write(e)).ToList() ?? new List<string>();
-        return ArrayModel.FromInit(ArrayModel.ElemCType(csElem ?? "int"), elems);
+        return ArrayModel.FromInit(ArrayModel.ElemCType(csElem ?? "int"), elems, csElem);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

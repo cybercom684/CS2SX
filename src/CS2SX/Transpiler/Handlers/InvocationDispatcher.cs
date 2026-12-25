@@ -323,9 +323,19 @@ public sealed class InvocationDispatcher
             }
 
             var elems = rawArgs.Skip(pIdx).ToList();
-            var elemC = ArrayModel.ElemCType(TranspilerContext.FormatTypeSymbol(paramsType.ElementType));
+            var elemCs = TranspilerContext.FormatTypeSymbol(paramsType.ElementType);
+            var elemC = ArrayModel.ElemCType(elemCs);
             var tmp = _ctx.NextTmp("pa");
-            _ctx.WriteLine(ArrayModel.LocalDecl(elemC, tmp, elems.Count.ToString(), elems));
+            // A heap array (the frame's): the method may keep it (`_items = items`).
+            // Elements of reference types: the array takes its own reference to each.
+            if (Arc.ElementOwnership(elemCs) == null)
+                _ctx.WriteLine($"{elemC}* {tmp} = {ArrayModel.FromInit(elemC, elems)};");
+            else
+            {
+                _ctx.WriteLine($"{elemC}* {tmp} = {ArrayModel.NewHeap(elemC, elems.Count.ToString(), elemCs)};");
+                for (int i = 0; i < elems.Count; i++)
+                    _ctx.WriteLine($"{tmp}[{i}] = ({elemC})CS2SX_ArrKeep({tmp}, (void*)({elems[i]}));");
+            }
             return rawArgs.Take(pIdx).Append(tmp).ToList();
         }
         catch { return rawArgs; }

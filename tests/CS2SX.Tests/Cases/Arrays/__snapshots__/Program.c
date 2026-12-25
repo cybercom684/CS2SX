@@ -7,7 +7,7 @@ void ArraysApp_Init(ArraysApp* self)
 {
     if (!self) return;
     ((SwitchApp*)self)->OnInit = (void(*)(SwitchApp*))ArraysApp_OnInit;
-    self->f_weights = (float*)CS2SX_ArrFromInit((float[]){ 0.5f, 1.5f, 2.5f }, 3, sizeof(float));
+    self->f_weights = CS2SX_Arr_Retain((float*)CS2SX_ArrFromInit((float[]){ 0.5f, 1.5f, 2.5f }, 3, sizeof(float)));
 }
 
 void ArraysApp_OnInit(ArraysApp* self)

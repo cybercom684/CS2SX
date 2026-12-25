@@ -34,10 +34,11 @@ Unterstützt (CS2SX schreibt es vor dem Übersetzen um): lokale Funktionen ohne 
 
 ## Speicher: Referenzzählung statt Garbage Collector
 
-Das transpilierte Programm hat keine .NET-Laufzeit und damit keinen Garbage Collector. Objekte eigener Klassen, Collections (`List`, `Dictionary`, `Stack`, `Queue`, `HashSet`), `StringBuilder`, Delegates (Lambdas, Methoden als Delegate, Events) und Interface-Werte werden stattdessen referenzgezählt. Im Alltag verhält sich das wie in C#:
+Das transpilierte Programm hat keine .NET-Laufzeit und damit keinen Garbage Collector. Objekte eigener Klassen, Collections (`List`, `Dictionary`, `Stack`, `Queue`, `HashSet`), Arrays, `StringBuilder`, Delegates (Lambdas, Methoden als Delegate, Events) und Interface-Werte werden stattdessen referenzgezählt. Im Alltag verhält sich das wie in C#:
 
-- **Was niemand behält, wird freigegeben.** Ein Objekt, das nur in lokalen Variablen lebt (`var p = new Partikel();` in `OnFrame`), wird am Anfang des nächsten Frames zerstört. Neue Objekte pro Frame sind also kein Speicherleck, das gilt auch für Zwischenergebnisse wie `gegner.Where(…).ToList()` und für Lambdas, die jeden Frame neu entstehen.
+- **Was niemand behält, wird freigegeben.** Ein Objekt, das nur in lokalen Variablen lebt (`var p = new Partikel();` in `OnFrame`), wird am Anfang des nächsten Frames zerstört. Neue Objekte pro Frame sind also kein Speicherleck, das gilt auch für Zwischenergebnisse wie `gegner.Where(…).ToList()`, für Arrays (`new int[n]`, `Split(',')`, `ToArray()`) und für Lambdas, die jeden Frame neu entstehen.
 - **Was etwas behält, bleibt.** Halten können Felder und Properties, Events, `List`, `Dictionary`, `Stack`, `Queue`, `HashSet`, Arrays, generische Klassen (`Box<Item>`), Lambdas (was sie erfassen), Delegates (das Objekt einer Methode wie `obj.Update`) und Interface-Werte (ihr Objekt). Jede dieser Stellen hält eine eigene Referenz.
+- **Arrays halten ihre Elemente:** Ein Array aus Objekten, Strings oder Collections hält jedes Element; stirbt das Array, gibt es sie ab. Ein String, der in ein Array geschrieben wird (`namen[i] = "Spieler " + nr`), ist eine eigene Kopie des Arrays und bleibt gültig, auch wenn er in diesem Frame zusammengesetzt wurde. `Array.Copy`, `Array.Fill`, `Array.Clear` und `Array.Resize` halten sich daran.
 - **Structs und Tupel** halten selbst nichts, wie eine lokale Variable. Steckt ein Struct oder Tupel in einem Feld oder einer Liste, hält diese Stelle die Objekte, Strings und Collections darin.
 - **Erst zum nächsten Frame:** Wird ein Objekt losgelassen (`RemoveAt`, `Pop`, `Remove`, `Clear`, ein überschriebenes Feld), stirbt es frühestens am Anfang des nächsten Frames. Lokale Variablen bleiben bis dahin gültig:
 
@@ -53,7 +54,7 @@ Das transpilierte Programm hat keine .NET-Laufzeit und damit keinen Garbage Coll
 **Nicht freigegeben werden:**
 
 - Zyklen, die über eine generische Klasse (`Box<T>`) laufen, und Objekte, die ein `object`-Wert hält. Dort einen der Verweise vor dem Wegwerfen auf `null` setzen.
-- Objekte in Arrays, die nur in einer lokalen Variable liegen, und in Tupeln, die in ein Array geschrieben werden.
+- Objekte in Tupeln oder Structs, die in ein Array geschrieben werden, und mehrdimensionale Arrays (`int[,]`).
 
 `GC.GetTotalMemory(false)` liefert den belegten Heap in Bytes, praktisch, um ein Speicherleck zu finden. `GC.Collect()` sucht sofort nach Zyklen; nötig ist der Aufruf nicht.
 

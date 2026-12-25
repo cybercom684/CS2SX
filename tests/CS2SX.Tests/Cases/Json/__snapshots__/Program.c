@@ -61,7 +61,7 @@ void SaveGame_Ctor(SaveGame* self)
     self->f_Lives = 3;
     self->f_Player = CS2SX_StrOwn("");
     self->f_Items = List_Item_Retain(List_Item_New());
-    self->f_Scores = (int*)CS2SX_ArrNew(0, sizeof(int));
+    self->f_Scores = CS2SX_Arr_Retain((int*)CS2SX_ArrNew(0, sizeof(int)));
     self->f_Flags = Dict_str_int_Retain(Dict_str_int_New());
     self->f_Health = 100;
     self->f_Secret = CS2SX_StrOwn("keep");
@@ -97,6 +97,7 @@ void SaveGame__Destroy(SaveGame* self)
 {
     CS2SX_StrDrop(self->f_Player); self->f_Player = NULL;
     if (self->f_Items) { List_Item_Free(self->f_Items); self->f_Items = NULL; }
+    if (self->f_Scores) { CS2SX_Arr_Free(self->f_Scores); self->f_Scores = NULL; }
     if (self->f_Flags) { Dict_str_int_Free(self->f_Flags); self->f_Flags = NULL; }
     CS2SX_StrDrop(self->f_Secret); self->f_Secret = NULL;
     CS2SX_StrDrop(self->f_Note); self->f_Note = NULL;
@@ -246,7 +247,7 @@ void JsonApp_OnInit(JsonApp* self)
     _item_2->f_Count = 3;
     List_Item_Add(g->f_Items, _item_2);
     CS2SX_LINE(54);
-    g->f_Scores = (int*)CS2SX_ArrFromInit((int[]){ 10, 20 }, 2, sizeof(int));
+    CS2SX_COLL_STORE(CS2SX_Arr, g->f_Scores, (int*)CS2SX_ArrFromInit((int[]){ 10, 20 }, 2, sizeof(int)));
     CS2SX_LINE(55);
     Dict_str_int_Set(g->f_Flags, "door", 1);
     CS2SX_LINE(56);

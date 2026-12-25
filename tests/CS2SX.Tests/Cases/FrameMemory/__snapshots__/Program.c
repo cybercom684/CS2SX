@@ -199,7 +199,7 @@ void FrameMemoryApp_Init(FrameMemoryApp* self)
     self->f_stack = Stack_Item_Retain(Stack_Item_New());
     self->f_queue = Queue_Item_Retain(Queue_Item_New());
     self->f_set = HashSet_Item_Retain(HashSet_Item_New());
-    self->f_arr = (Item**)CS2SX_ArrNew(1, sizeof(Item*));
+    self->f_arr = CS2SX_Arr_Retain((Item**)CS2SX_ArrNewOwn(1, sizeof(Item*), (CS2SX_ArrKeepFn)Item_Retain, (void (*)(void*))Item_Free));
     self->f_box = Box_Item_New(Item_New(15));
 }
 
@@ -340,7 +340,6 @@ void FrameMemoryApp_Free(FrameMemoryApp* self)
     if (self->f_stack) { Stack_Item_Free(self->f_stack); self->f_stack = NULL; }
     if (self->f_queue) { Queue_Item_Free(self->f_queue); self->f_queue = NULL; }
     if (self->f_set) { HashSet_Item_Free(self->f_set); self->f_set = NULL; }
-    for (int _ai = 0; _ai < CS2SX_ArrLen(self->f_arr); _ai++) Item_Free((Item*)self->f_arr[_ai]);
     CS2SX_ArrFree(self->f_arr); self->f_arr = NULL;
     if (self->f_box) { Box_Item_Free(self->f_box); self->f_box = NULL; }
     Pair_Drop(&self->f_pair);

@@ -468,9 +468,9 @@ void ReviewFixesApp_OnInit(ReviewFixesApp* self)
     List_str_Add(_list_31, "b");
     List_str* names = _list_31;
     CS2SX_LINE(47);
-    const char** _toa_32 = (const char**)CS2SX_ArrNew(names->count, sizeof(const char*));
+    const char** _toa_32 = (const char**)CS2SX_ArrNewOwn(names->count, sizeof(const char*), (CS2SX_ArrKeepFn)CS2SX_StrOwn, (void (*)(void*))CS2SX_StrDrop);
     for (int _i_33 = 0; _i_33 < names->count; _i_33++)
-      _toa_32[_i_33] = _cs2sx_heap_strdup(List_str_Get(names, _i_33));
+      _toa_32[_i_33] = (const char*)CS2SX_ArrKeep(_toa_32, (void*)(List_str_Get(names, _i_33)));
     const char** arr = _toa_32;
     CS2SX_LINE(48);
     List_str_Clear(names);

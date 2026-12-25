@@ -39,14 +39,26 @@ public static class ArrayModel
         return mapped;
     }
 
-    public static string NewHeap(string elemC, string count) =>
-        $"({elemC}*)CS2SX_ArrNew({count}, sizeof({elemC}))";
+    /// new T[n]. <paramref name="elemCs"/> (the C# element type) decides whether the
+    /// array holds a reference per element (Arc.ElementOwnership).
+    public static string NewHeap(string elemC, string count, string? elemCs = null) =>
+        elemCs != null && Arc.ElementOwnership(elemCs) is { } own
+            ? $"({elemC}*)CS2SX_ArrNewOwn({count}, sizeof({elemC}), {own})"
+            : $"({elemC}*)CS2SX_ArrNew({count}, sizeof({elemC}))";
 
-    public static string FromInit(string elemC, IReadOnlyList<string> elems) =>
-        elems.Count == 0
-            ? NewHeap(elemC, "0")
-            : $"({elemC}*)CS2SX_ArrFromInit(({elemC}[]){{ {string.Join(", ", elems)} }}, "
-              + $"{elems.Count}, sizeof({elemC}))";
+    /// new[] { a, b }. Elements of reference types arrive with their reference taken
+    /// (ExpressionWriter retains objects and collections); strings get an owned copy here.
+    public static string FromInit(string elemC, IReadOnlyList<string> elems, string? elemCs = null)
+    {
+        if (elems.Count == 0) return NewHeap(elemC, "0", elemCs);
+        var own = elemCs != null ? Arc.ElementOwnership(elemCs) : null;
+        if (own == null)
+            return $"({elemC}*)CS2SX_ArrFromInit(({elemC}[]){{ {string.Join(", ", elems)} }}, "
+                 + $"{elems.Count}, sizeof({elemC}))";
+        var items = elemCs!.Trim().TrimEnd('?') == "string" ? elems.Select(e => $"CS2SX_StrOwn({e})") : elems;
+        return $"({elemC}*)CS2SX_ArrFromInitOwn(({elemC}[]){{ {string.Join(", ", items)} }}, "
+             + $"{elems.Count}, sizeof({elemC}), {own})";
+    }
 
     public static string LocalDecl(string elemC, string name, string count, IReadOnlyList<string>? elems = null)
     {
@@ -113,6 +125,11 @@ public static class ArrayModel
     {
         if (count < 0 || count * EstimateSize(elemC) > MaxStackBytes) return false;
         if (ctx.SemanticModel == null) return false;
+        // Elements that are references (objects, strings, collections) are owned by the
+        // array: a stack array could never give them up, so it lives on the heap.
+        if (ctx.SemanticModel.GetDeclaredSymbol(v) is ILocalSymbol { Type: IArrayTypeSymbol lat }
+            && Arc.ElementOwnership(TranspilerContext.FormatTypeSymbol(lat.ElementType)) != null)
+            return false;
 
         var body = v.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>()?.Body as SyntaxNode
                 ?? v.FirstAncestorOrSelf<AccessorDeclarationSyntax>()?.Body;

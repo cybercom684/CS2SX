@@ -177,7 +177,7 @@ void SortedCollectionsApp_OnInit(SortedCollectionsApp* self)
     const char* _ps_11 = _sb6;
     printf("%s\n", _ps_11 ? _ps_11 : "");
     CS2SX_LINE(32);
-    CS2SX_SortedDictionary_int_str* lit = CS2SX_SortedDictionary_int_str_Of((int*)CS2SX_ArrFromInit((int[]){ 3, 1, 2 }, 3, sizeof(int)), (const char**)CS2SX_ArrFromInit((const char*[]){ "c", "a", "b" }, 3, sizeof(const char*)));
+    CS2SX_SortedDictionary_int_str* lit = CS2SX_SortedDictionary_int_str_Of((int*)CS2SX_ArrFromInit((int[]){ 3, 1, 2 }, 3, sizeof(int)), (const char**)CS2SX_ArrFromInitOwn((const char*[]){ CS2SX_StrOwn("c"), CS2SX_StrOwn("a"), CS2SX_StrOwn("b") }, 3, sizeof(const char*), (CS2SX_ArrKeepFn)CS2SX_StrOwn, (void (*)(void*))CS2SX_StrDrop));
     CS2SX_LINE(33);
     char* _sb7 = _cs2sx_next_buf();
     _sb7 = CS2SX_Format(_sb7, "lit %s", String_Join("", CS2SX_SortedDictionary_int_str_get_Values(CS2SX_NN(lit))));

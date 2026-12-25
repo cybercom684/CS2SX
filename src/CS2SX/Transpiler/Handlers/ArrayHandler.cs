@@ -44,7 +44,7 @@ public sealed class ArrayHandler : InvocationHandlerBase
                 return true;
 
             case "Array.Clear":
-                result = HandleClear(args, ctx);
+                result = HandleClear(inv, args, ctx);
                 return true;
 
             case "Array.Resize":
@@ -111,13 +111,15 @@ public sealed class ArrayHandler : InvocationHandlerBase
 
     private static string HandleCopy(List<string> args, TranspilerContext ctx)
     {
+        // Bounds-checked like .NET; arrays that own their elements (objects, strings,
+        // collections) take a reference per copied element (CS2SX_ArrCopy).
         if (args.Count == 3)
             // Array.Copy(src, dst, count)
-            return $"memcpy({args[1]}, {args[0]}, ({args[2]}) * sizeof(*{args[1]}))";
+            return $"CS2SX_ArrCopy({args[0]}, 0, {args[1]}, 0, {args[2]}, sizeof(*{args[1]}))";
 
         if (args.Count == 5)
             // Array.Copy(src, srcOffset, dst, dstOffset, count)
-            return $"memcpy({args[2]} + ({args[3]}), {args[0]} + ({args[1]}), ({args[4]}) * sizeof(*{args[2]}))";
+            return $"CS2SX_ArrCopy({args[0]}, {args[1]}, {args[2]}, {args[3]}, {args[4]}, sizeof(*{args[2]}))";
 
         return "/* Array.Copy — unsupported argument count */";
     }
@@ -134,6 +136,10 @@ public sealed class ArrayHandler : InvocationHandlerBase
 
         string startExpr = args.Count >= 3 ? args[2] : "0";
         string countExpr = args.Count >= 4 ? args[3] : lenExpr;
+
+        // An array that owns its elements keeps a reference per slot.
+        if (elemType != null && Arc.ElementOwnership(elemType) != null)
+            return $"CS2SX_ArrFillRef({arrName}, (void*)({val}), {startExpr}, {countExpr})";
 
         if (elemType is "int" or "float" or "double" or "byte" or "long" or "short" or "bool"
                      or "uint" or "ulong" or "ushort" or "sbyte")
@@ -177,9 +183,14 @@ public sealed class ArrayHandler : InvocationHandlerBase
         return resultVar;
     }
 
-    private static string HandleClear(List<string> args, TranspilerContext ctx)
+    private static string HandleClear(InvocationExpressionSyntax inv, List<string> args, TranspilerContext ctx)
     {
+        if (args.Count == 1) args = new List<string> { args[0], "0", ArrayModel.Length(args[0]) };   // Array.Clear(arr)
         if (args.Count < 3) return "/* Array.Clear — missing arguments */";
+        // Elements an array owns are given up (next frame), not just overwritten.
+        if (InferArrayElementType(inv.ArgumentList.Arguments[0].Expression, ctx) is { } elemType
+            && Arc.ElementOwnership(elemType) != null)
+            return $"CS2SX_ArrFillRef({args[0]}, NULL, {args[1]}, {args[2]})";
         // Array.Clear(arr, index, length)
         return $"memset({args[0]} + ({args[1]}), 0, ({args[2]}) * sizeof(*{args[0]}))";
     }
@@ -196,7 +207,17 @@ public sealed class ArrayHandler : InvocationHandlerBase
         // The length is no longer a compile-time constant after a resize.
         ctx.ArrayLengths.Remove(arrRaw);
         // Header-aware: allocates the new array, copies min(old, new) elements.
-        return $"({arrPtr} = ({cType}*)CS2SX_ArrResize({arrPtr}, {args[1]}, sizeof({cType})))";
+        var resized = $"({cType}*)CS2SX_ArrResize({arrPtr}, {args[1]}, sizeof({cType}))";
+        // A field keeps a reference to its array: the new one is taken, the old one given up.
+        try
+        {
+            if (ctx.SemanticModel?.GetSymbolInfo(inv.ArgumentList.Arguments[0].Expression).Symbol is
+                    IFieldSymbol { IsConst: false, ContainingType.TypeKind: TypeKind.Class }
+                or IPropertySymbol { ContainingType.TypeKind: TypeKind.Class })
+                return $"CS2SX_COLL_STORE(CS2SX_Arr, {arrPtr}, {resized})";
+        }
+        catch { }
+        return $"({arrPtr} = {resized})";
     }
 
     private static string HandleReverse(InvocationExpressionSyntax inv, List<string> args,

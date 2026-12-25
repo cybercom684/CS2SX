@@ -496,10 +496,19 @@ public sealed class StatementWriter
     {
         if (constCount >= 0 && ArrayModel.CanLiveOnStack(v, constCount, elemC, _ctx))
             _ctx.WriteLine(ArrayModel.LocalDecl(elemC, varName, constCount.ToString(), elems));
-        else if (elems is { Count: > 0 })
-            _ctx.WriteLine(elemC + "* " + varName + " = " + ArrayModel.FromInit(elemC, elems) + ";");
         else
-            _ctx.WriteLine(elemC + "* " + varName + " = " + ArrayModel.NewHeap(elemC, countExpr) + ";");
+        {
+            string? elemCs = null;
+            try
+            {
+                if (_ctx.SemanticModel?.GetDeclaredSymbol(v) is ILocalSymbol { Type: IArrayTypeSymbol { Rank: 1 } lat })
+                    elemCs = TranspilerContext.FormatTypeSymbol(lat.ElementType);
+            }
+            catch { }
+            _ctx.WriteLine(elemC + "* " + varName + " = " + (elems is { Count: > 0 }
+                ? ArrayModel.FromInit(elemC, elems, elemCs)
+                : ArrayModel.NewHeap(elemC, countExpr, elemCs)) + ";");
+        }
 
         if (constCount >= 0 && ArrayModel.IsNeverReassigned(v, _ctx))
             _ctx.ArrayLengths[varName] = constCount.ToString();

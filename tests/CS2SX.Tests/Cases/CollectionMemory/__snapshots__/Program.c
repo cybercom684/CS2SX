@@ -109,7 +109,7 @@ void CollectionMemoryApp_Init(CollectionMemoryApp* self)
     List_int_Add(_list_0, 9);
     self->f_scores = List_int_Retain(_list_0);
     self->f_bag = CS2SX_RETAIN(Bag, Bag_New());
-    self->f_grid = (List_int**)CS2SX_ArrNew(2, sizeof(List_int*));
+    self->f_grid = CS2SX_Arr_Retain((List_int**)CS2SX_ArrNewOwn(2, sizeof(List_int*), (CS2SX_ArrKeepFn)List_int_Retain, (void (*)(void*))List_int_Free));
 }
 
 static int _lambda_0(int s)
@@ -261,7 +261,6 @@ void CollectionMemoryApp_Free(CollectionMemoryApp* self)
     if (self->f_bag) { Bag_Free(self->f_bag); self->f_bag = NULL; }
     if (self->f_inv) { Inventory_Free(self->f_inv); self->f_inv = NULL; }
     if (self->f_counter) { CS2SX_Delegate_Release(self->f_counter); self->f_counter = NULL; }
-    for (int _ai = 0; _ai < CS2SX_ArrLen(self->f_grid); _ai++) List_int_Free(self->f_grid[_ai]);
     CS2SX_ArrFree(self->f_grid); self->f_grid = NULL;
     free(self);
 }

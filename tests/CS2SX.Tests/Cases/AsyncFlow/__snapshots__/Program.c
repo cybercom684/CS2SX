@@ -2235,7 +2235,9 @@ void Script_Async_cs2sx_run(Script_Async* self)
     CS2SX_ARC_STORE(CS2SX_Task, self->f_fast, CS2SX_RETAIN(CS2SX_Task, CS2SX_Task_Delay(20)));
     {
         CS2SX_LINE(101);
-        CS2SX_ARR_LOCAL(CS2SX_Task*, _pa_5, 2, self->f_slow, self->f_fast);
+        CS2SX_Task** _pa_5 = (CS2SX_Task**)CS2SX_ArrNewOwn(2, sizeof(CS2SX_Task*), (CS2SX_ArrKeepFn)CS2SX_Task_Retain, (void (*)(void*))CS2SX_Task_Free);
+        _pa_5[0] = (CS2SX_Task*)CS2SX_ArrKeep(_pa_5, (void*)(self->f_slow));
+        _pa_5[1] = (CS2SX_Task*)CS2SX_ArrKeep(_pa_5, (void*)(self->f_fast));
         CS2SX_ARC_STORE(CS2SX_Task, self->f_cs2sx_a5, CS2SX_RETAIN(CS2SX_Task, CS2SX_WhenAny_Of(_pa_5)));
         CS2SX_LINE(101);
         if (!CS2SX_NN(self->f_cs2sx_a5)->base.f_IsCompleted)

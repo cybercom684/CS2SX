@@ -4,7 +4,7 @@
 void Game_Ctor(Game* self)
 {
     CS2SX_TRACE("Game..ctor", "Program.cs");
-    self->f_Data = (int*)CS2SX_ArrNew(2, sizeof(int));
+    self->f_Data = CS2SX_Arr_Retain((int*)CS2SX_ArrNew(2, sizeof(int)));
 }
 
 Game* Game_New(void)

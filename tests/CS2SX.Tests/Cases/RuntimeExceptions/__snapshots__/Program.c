@@ -291,6 +291,18 @@ static void _lambda_13(void* _env)
     CS2SX_AT(arr, 3) = 1;
 }
 
+static void _envdtor_13(void* _e)
+{
+    struct _cap_13* _c = (struct _cap_13*)_e;
+    CS2SX_ReleaseLater((void*)_c->arr, (CS2SX_FreeFn)CS2SX_Arr_Free);
+}
+
+static void _envgc_13(void* _e, CS2SX_GcVisit visit)
+{
+    struct _cap_13* _c = (struct _cap_13*)_e;
+    (void)_c; (void)visit;
+}
+
 struct _cap_14
 {
     CS2SX_Env _hdr;
@@ -303,6 +315,18 @@ static void _lambda_14(void* _env)
     struct _cap_14* _c = (struct _cap_14*)_env;
     int* none = _c->none;
     CS2SX_AT(none, 0) = 1;
+}
+
+static void _envdtor_14(void* _e)
+{
+    struct _cap_14* _c = (struct _cap_14*)_e;
+    CS2SX_ReleaseLater((void*)_c->none, (CS2SX_FreeFn)CS2SX_Arr_Free);
+}
+
+static void _envgc_14(void* _e, CS2SX_GcVisit visit)
+{
+    struct _cap_14* _c = (struct _cap_14*)_e;
+    (void)_c; (void)visit;
 }
 
 struct _cap_15
@@ -506,14 +530,18 @@ void RuntimeExceptionsApp_OnInit(RuntimeExceptionsApp* self)
     int* arr = (int*)CS2SX_ArrNew(3, sizeof(int));
     CS2SX_LINE(47);
     struct _cap_13* _env_13 = CS2SX_ENV_NEW(struct _cap_13);
-    _env_13->arr = arr;
+    _env_13->arr = arr; ((void* (*)(void*))CS2SX_Arr_Retain)((void*)_env_13->arr);
+    _env_13->_hdr._dtor = _envdtor_13;
+    _env_13->_hdr._gc = _envgc_13;
     const char* _ps_19 = RuntimeExceptionsApp_Try(CS2SX_Delegate_New((void*)_lambda_13, _env_13, 1));
     printf("%s\n", _ps_19 ? _ps_19 : "");
     CS2SX_LINE(48);
     int* none = NULL;
     CS2SX_LINE(49);
     struct _cap_14* _env_14 = CS2SX_ENV_NEW(struct _cap_14);
-    _env_14->none = none;
+    _env_14->none = none; ((void* (*)(void*))CS2SX_Arr_Retain)((void*)_env_14->none);
+    _env_14->_hdr._dtor = _envdtor_14;
+    _env_14->_hdr._gc = _envgc_14;
     const char* _ps_20 = RuntimeExceptionsApp_Try(CS2SX_Delegate_New((void*)_lambda_14, _env_14, 1));
     printf("%s\n", _ps_20 ? _ps_20 : "");
     CS2SX_LINE(52);

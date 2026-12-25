@@ -212,8 +212,7 @@ public sealed class LinqHandler : InvocationHandlerBase
             sourceExpr = src;
         }
         else if (TypeRegistry.IsList(colType) && mem.Expression is InvocationExpressionSyntax or ObjectCreationExpressionSyntax
-            && !simpleSource
-            && (inv.ArgumentList.Arguments.Count > 0 || methodName is "Sum" or "Min" or "Max" or "Average"))
+            && !simpleSource)
         {
             var src = ctx.NextTmp("src");
             ctx.WriteLine($"__auto_type {src} = {sourceExpr};");
@@ -711,15 +710,13 @@ public sealed class LinqHandler : InvocationHandlerBase
                     var elemC = ArrayModel.ElemCType(inner);
                     var outVar = ctx.NextTmp("toa");
                     var idxVar = ctx.NextTmp("i");
-                    ctx.WriteLine($"{elemC}* {outVar} = {ArrayModel.NewHeap(elemC, listCount.Replace("_idx", "0"))};");
+                    ctx.WriteLine($"{elemC}* {outVar} = {ArrayModel.NewHeap(elemC, listCount.Replace("_idx", "0"), inner)};");
                     ctx.WriteLine($"for (int {idxVar} = 0; {idxVar} < {listCount.Replace("_idx", idxVar)}; {idxVar}++)");
                     // The array owns its elements like any string[] / T[] (CS2SX_StrArr_FromList,
                     // traced array fields): copies of the strings, a reference to each object.
                     var item = listGet.Replace("_idx", idxVar);
-                    if (inner == "string")
-                        item = $"_cs2sx_heap_strdup({item})";
-                    else if (TypeRegistry.ArcRoot(inner) is { } itemRoot)
-                        item = $"({{ __auto_type _ti = ({item}); if (_ti) {itemRoot}_Retain(({itemRoot}*)_ti); _ti; }})";
+                    if (Arc.ElementOwnership(inner) != null)
+                        item = $"({elemC})CS2SX_ArrKeep({outVar}, (void*)({item}))";
                     ctx.WriteLine($"  {outVar}[{idxVar}] = {item};");
                     result = outVar;
                     ctx.LocalTypes[outVar] = inner + "[]";

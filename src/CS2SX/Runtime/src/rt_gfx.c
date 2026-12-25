@@ -338,7 +338,7 @@ Texture* Texture_New(int width, int height, u32* pixels)
     if (!t) return NULL;
     size_t bytes = (size_t)width * (size_t)height * sizeof(u32);
     // A C# uint[] with length header (tex.Pixels.Length, bounds-checked indexing).
-    t->f_Pixels = (u32*)CS2SX_ArrNew(width * height, sizeof(u32));
+    t->f_Pixels = (u32*)CS2SX_ArrAlloc(width * height, sizeof(u32));   // the texture's reference
     if (!t->f_Pixels) { free(t); return NULL; }
     if (pixels) memcpy(t->f_Pixels, pixels, bytes);   // CS2SX_ArrNew zero-fills
     t->f_Width = width;

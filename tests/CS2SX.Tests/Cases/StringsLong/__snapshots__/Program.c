@@ -60,7 +60,7 @@ void StringsLongApp_Init(StringsLongApp* self)
     self->f_kept = CS2SX_StrOwn("");
     self->f_list = List_str_Retain(List_str_New());
     self->f_map = Dict_str_str_Retain(Dict_str_str_New());
-    self->f_array = (const char**)CS2SX_ArrNew(3, sizeof(const char*));
+    self->f_array = CS2SX_Arr_Retain((const char**)CS2SX_ArrNewOwn(3, sizeof(const char*), (CS2SX_ArrKeepFn)CS2SX_StrOwn, (void (*)(void*))CS2SX_StrDrop));
     self->f_note = CS2SX_RETAIN(Note, Note_New());
 }
 
@@ -168,7 +168,7 @@ void StringsLongApp_OnFrame(StringsLongApp* self)
             CS2SX_LINE(60);
             char* _sb14 = _cs2sx_next_buf();
             _sb14 = CS2SX_Format(_sb14, "slot%d", (i + 10));
-            CS2SX_AT(self->f_array, i) = _sb14;
+            CS2SX_STR_STORE(CS2SX_AT(self->f_array, i), _sb14);
         }
         CS2SX_LINE(62);
         char* _sb15 = _cs2sx_next_buf();

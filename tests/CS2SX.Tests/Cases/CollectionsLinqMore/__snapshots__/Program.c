@@ -392,11 +392,11 @@ void CollectionsLinqMoreApp_OnInit(CollectionsLinqMoreApp* self)
     const char* _ps_59 = _sb12;
     printf("%s\n", _ps_59 ? _ps_59 : "");
     CS2SX_LINE(46);
-    int** jag = (int**)CS2SX_ArrNew(2, sizeof(int*));
+    int** jag = (int**)CS2SX_ArrNewOwn(2, sizeof(int*), (CS2SX_ArrKeepFn)CS2SX_Arr_Retain, (void (*)(void*))CS2SX_Arr_Free);
     CS2SX_LINE(47);
-    CS2SX_AT(jag, 0) = (int*)CS2SX_ArrFromInit((int[]){ 1, 2 }, 2, sizeof(int));
+    CS2SX_COLL_STORE(CS2SX_Arr, CS2SX_AT(jag, 0), (int*)CS2SX_ArrFromInit((int[]){ 1, 2 }, 2, sizeof(int)));
     CS2SX_LINE(48);
-    CS2SX_AT(jag, 1) = (int*)CS2SX_ArrNew(3, sizeof(int));
+    CS2SX_COLL_STORE(CS2SX_Arr, CS2SX_AT(jag, 1), (int*)CS2SX_ArrNew(3, sizeof(int)));
     CS2SX_LINE(49);
     char* _sb13 = _cs2sx_next_buf();
     _sb13 = CS2SX_Format(_sb13, "jag %d %d %d", CS2SX_AT(CS2SX_AT(jag, 0), 1), CS2SX_ArrLen(CS2SX_NN(CS2SX_AT(jag, 1))), CS2SX_ArrLen(jag));
@@ -417,8 +417,8 @@ void CollectionsLinqMoreApp_OnInit(CollectionsLinqMoreApp* self)
     const char* _ps_62 = _sb15;
     printf("%s\n", _ps_62 ? _ps_62 : "");
     CS2SX_LINE(54);
-    CS2SX_ARR_LOCAL(int, _pa_63, 0);
-    CS2SX_ARR_LOCAL(int, _pa_64, 2, 1, 2);
+    int* _pa_63 = (int*)CS2SX_ArrNew(0, sizeof(int));
+    int* _pa_64 = (int*)CS2SX_ArrFromInit((int[]){ 1, 2 }, 2, sizeof(int));
     char* _sb16 = _cs2sx_next_buf();
     _sb16 = CS2SX_Format(_sb16, "p %d %d", CollectionsLinqMoreApp_SumAll(_pa_63), CollectionsLinqMoreApp_SumAll(_pa_64));
     const char* _ps_65 = _sb16;
@@ -459,7 +459,7 @@ void CollectionsLinqMoreApp_OnInit(CollectionsLinqMoreApp* self)
     for (int _repi_70 = 0; _repi_70 < 2; _repi_70++)
         List_str_Add(_rep_69, "ab");
     char* _sb20 = _cs2sx_next_buf();
-    _sb20 = CS2SX_Format(_sb20, "cat %s %s", String_Join("", _rep_69), String_JoinArr("", (const char**)CS2SX_ArrFromInit((const char*[]){ "x", "y" }, 2, sizeof(const char*))));
+    _sb20 = CS2SX_Format(_sb20, "cat %s %s", String_Join("", _rep_69), String_JoinArr("", (const char**)CS2SX_ArrFromInitOwn((const char*[]){ CS2SX_StrOwn("x"), CS2SX_StrOwn("y") }, 2, sizeof(const char*), (CS2SX_ArrKeepFn)CS2SX_StrOwn, (void (*)(void*))CS2SX_StrDrop)));
     const char* _ps_71 = _sb20;
     printf("%s\n", _ps_71 ? _ps_71 : "");
     CS2SX_LINE(63);

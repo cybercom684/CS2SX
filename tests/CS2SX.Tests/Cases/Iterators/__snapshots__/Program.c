@@ -577,26 +577,27 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     const char* _ps_1 = _sb0;
     printf("%s\n", _ps_1 ? _ps_1 : "");
     CS2SX_LINE(96);
+    __auto_type _src_2 = IteratorsApp_Evens(200);
     char* _sb1 = _cs2sx_next_buf();
-    _sb1 = CS2SX_Format(_sb1, "big %d", IteratorsApp_Evens(200)->count);
-    const char* _ps_2 = _sb1;
-    printf("%s\n", _ps_2 ? _ps_2 : "");
+    _sb1 = CS2SX_Format(_sb1, "big %d", _src_2->count);
+    const char* _ps_3 = _sb1;
+    printf("%s\n", _ps_3 ? _ps_3 : "");
     CS2SX_LINE(97);
-    __auto_type _src_3 = IteratorsApp_Words();
-    int _sum_5 = 0;
-    for (int _i_4 = 0; _i_4 < _src_3->count; _i_4++)
-      _sum_5 += (int)_lambda_0(List_str_Get(_src_3, _i_4));
+    __auto_type _src_4 = IteratorsApp_Words();
+    int _sum_6 = 0;
+    for (int _i_5 = 0; _i_5 < _src_4->count; _i_5++)
+      _sum_6 += (int)_lambda_0(List_str_Get(_src_4, _i_5));
     char* _sb2 = _cs2sx_next_buf();
-    _sb2 = CS2SX_Format(_sb2, "words %d", _sum_5);
-    const char* _ps_6 = _sb2;
-    printf("%s\n", _ps_6 ? _ps_6 : "");
+    _sb2 = CS2SX_Format(_sb2, "words %d", _sum_6);
+    const char* _ps_7 = _sb2;
+    printf("%s\n", _ps_7 ? _ps_7 : "");
     CS2SX_LINE(99);
     Tree* t = Tree_New(4, Tree_New(2, Tree_New(1, NULL, NULL), Tree_New(3, NULL, NULL)), Tree_New(6, NULL, Tree_New(7, NULL, NULL)));
     CS2SX_LINE(100);
     char* _sb3 = _cs2sx_next_buf();
     _sb3 = CS2SX_Format(_sb3, "tree %s", ({ __auto_type _jl = (Tree_get_InOrder(t)); int _jn = (_jl ? _jl->count : 0); CS2SX_JOIN_EACH(" ", _jn, "%d", (int)(_jl->data[_ji])); }));
-    const char* _ps_7 = _sb3;
-    printf("%s\n", _ps_7 ? _ps_7 : "");
+    const char* _ps_8 = _sb3;
+    printf("%s\n", _ps_8 ? _ps_8 : "");
     CS2SX_LINE(102);
     Blinker* b = Blinker_New();
     CS2SX_LINE(103);
@@ -604,8 +605,8 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(104);
     char* _sb4 = _cs2sx_next_buf();
     _sb4 = CS2SX_Format(_sb4, "lazy %d", b->f_Steps);
-    const char* _ps_8 = _sb4;
-    printf("%s\n", _ps_8 ? _ps_8 : "");
+    const char* _ps_9 = _sb4;
+    printf("%s\n", _ps_9 ? _ps_9 : "");
     CS2SX_LINE(105);
     const char* got = "";
     CS2SX_LINE(106);
@@ -621,20 +622,20 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(107);
     char* _sb7 = _cs2sx_next_buf();
     _sb7 = CS2SX_Format(_sb7, "run %s%d", got, b->f_Steps);
-    const char* _ps_9 = _sb7;
-    printf("%s\n", _ps_9 ? _ps_9 : "");
+    const char* _ps_10 = _sb7;
+    printf("%s\n", _ps_10 ? _ps_10 : "");
     CS2SX_LINE(108);
     char* _sb8 = _cs2sx_next_buf();
     _sb8 = CS2SX_Format(_sb8, "after %s", CS2SX_BoolStr(({ __auto_type _cs2sx_r = CS2SX_NN(run); _cs2sx_r->vtable->MoveNext(_cs2sx_r); })));
-    const char* _ps_10 = _sb8;
-    printf("%s\n", _ps_10 ? _ps_10 : "");
+    const char* _ps_11 = _sb8;
+    printf("%s\n", _ps_11 ? _ps_11 : "");
     CS2SX_LINE(110);
-    List_str* _list_11 = List_str_New();
-    List_str_Add(_list_11, "x");
-    List_str_Add(_list_11, "y");
-    List_str_Add(_list_11, "stop");
-    List_str_Add(_list_11, "z");
-    CS2SX_Iter_str* o = IteratorsApp_Over(_list_11, "!");
+    List_str* _list_12 = List_str_New();
+    List_str_Add(_list_12, "x");
+    List_str_Add(_list_12, "y");
+    List_str_Add(_list_12, "stop");
+    List_str_Add(_list_12, "z");
+    CS2SX_Iter_str* o = IteratorsApp_Over(_list_12, "!");
     CS2SX_LINE(111);
     List_str* parts = List_str_New();
     CS2SX_LINE(112);
@@ -646,12 +647,12 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(113);
     char* _sb9 = _cs2sx_next_buf();
     _sb9 = CS2SX_Format(_sb9, "over %s", String_Join(" ", parts));
-    const char* _ps_12 = _sb9;
-    printf("%s\n", _ps_12 ? _ps_12 : "");
+    const char* _ps_13 = _sb9;
+    printf("%s\n", _ps_13 ? _ps_13 : "");
     CS2SX_LINE(114);
-    List_str* _list_13 = List_str_New();
-    List_str_Add(_list_13, "q");
-    CS2SX_Iter_str* o2 = IteratorsApp_Over(_list_13, "?");
+    List_str* _list_14 = List_str_New();
+    List_str_Add(_list_14, "q");
+    CS2SX_Iter_str* o2 = IteratorsApp_Over(_list_14, "?");
     CS2SX_LINE(115);
     const char* all = "";
     CS2SX_LINE(116);
@@ -665,8 +666,8 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(117);
     char* _sb11 = _cs2sx_next_buf();
     _sb11 = CS2SX_Format(_sb11, "over2 %s", all);
-    const char* _ps_14 = _sb11;
-    printf("%s\n", _ps_14 ? _ps_14 : "");
+    const char* _ps_15 = _sb11;
+    printf("%s\n", _ps_15 ? _ps_15 : "");
     CS2SX_LINE(119);
     CS2SX_Iter_str* f = IteratorsApp_FromSequence();
     CS2SX_LINE(120);
@@ -682,8 +683,8 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(122);
     char* _sb13 = _cs2sx_next_buf();
     _sb13 = CS2SX_Format(_sb13, "caps %s", caps);
-    const char* _ps_15 = _sb13;
-    printf("%s\n", _ps_15 ? _ps_15 : "");
+    const char* _ps_16 = _sb13;
+    printf("%s\n", _ps_16 ? _ps_16 : "");
     CS2SX_LINE(125);
     CS2SX_Iter_int* c1 = Blinker_Run(b, 2);
     CS2SX_LINE(125);
@@ -697,12 +698,12 @@ void IteratorsApp_OnInit(IteratorsApp* self)
     CS2SX_LINE(127);
     char* _sb14 = _cs2sx_next_buf();
     _sb14 = CS2SX_Format(_sb14, "indep %d %d", CS2SX_NN(c1)->f_Current, CS2SX_NN(c2)->f_Current);
-    const char* _ps_16 = _sb14;
-    printf("%s\n", _ps_16 ? _ps_16 : "");
+    const char* _ps_17 = _sb14;
+    printf("%s\n", _ps_17 ? _ps_17 : "");
     CS2SX_LINE(129);
-    Blinker* _blinker_17 = Blinker_New();
-    CS2SX_STR_STORE(_blinker_17->f_Name, "frame");
-    CS2SX_ARC_STORE(CS2SX_Iter_int, self->f_co, CS2SX_RETAIN(CS2SX_Iter_int, Blinker_Run(_blinker_17, 2)));
+    Blinker* _blinker_18 = Blinker_New();
+    CS2SX_STR_STORE(_blinker_18->f_Name, "frame");
+    CS2SX_ARC_STORE(CS2SX_Iter_int, self->f_co, CS2SX_RETAIN(CS2SX_Iter_int, Blinker_Run(_blinker_18, 2)));
     CS2SX_LINE(130);
     CS2SX_ARC_STORE(CS2SX_Iter, self->f_wait, CS2SX_RETAIN(CS2SX_Iter, IteratorsApp_Wait(3)));
 }
@@ -718,8 +719,8 @@ void IteratorsApp_OnFrame(IteratorsApp* self)
         CS2SX_LINE(138);
         char* _sb15 = _cs2sx_next_buf();
         _sb15 = CS2SX_Format(_sb15, "waited %d", self->f_frame);
-        const char* _ps_18 = _sb15;
-        printf("%s\n", _ps_18 ? _ps_18 : "");
+        const char* _ps_19 = _sb15;
+        printf("%s\n", _ps_19 ? _ps_19 : "");
         CS2SX_LINE(139);
         CS2SX_ARC_STORE(CS2SX_Iter, self->f_wait, NULL);
     }
@@ -732,16 +733,16 @@ void IteratorsApp_OnFrame(IteratorsApp* self)
             CS2SX_LINE(143);
             char* _sb16 = _cs2sx_next_buf();
             _sb16 = CS2SX_Format(_sb16, "co %d %d", self->f_frame, CS2SX_NN(self->f_co)->f_Current);
-            const char* _ps_19 = _sb16;
-            printf("%s\n", _ps_19 ? _ps_19 : "");
+            const char* _ps_20 = _sb16;
+            printf("%s\n", _ps_20 ? _ps_20 : "");
         }
         else
         {
             CS2SX_LINE(144);
             char* _sb17 = _cs2sx_next_buf();
             _sb17 = CS2SX_Format(_sb17, "co done %d", self->f_frame);
-            const char* _ps_20 = _sb17;
-            printf("%s\n", _ps_20 ? _ps_20 : "");
+            const char* _ps_21 = _sb17;
+            printf("%s\n", _ps_21 ? _ps_21 : "");
             CS2SX_LINE(144);
             CS2SX_ARC_STORE(CS2SX_Iter_int, self->f_co, NULL);
         }

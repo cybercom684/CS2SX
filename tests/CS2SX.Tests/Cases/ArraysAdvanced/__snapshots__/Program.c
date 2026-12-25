@@ -5,7 +5,7 @@ void Board_Ctor(Board* self, int n)
 {
     CS2SX_TRACE("Board..ctor", "Program.cs");
     CS2SX_LINE(7);
-    self->f_Cells = (int*)CS2SX_ArrNew(n, sizeof(int));
+    CS2SX_COLL_STORE(CS2SX_Arr, self->f_Cells, (int*)CS2SX_ArrNew(n, sizeof(int)));
 }
 
 Board* Board_New(int n)
@@ -116,7 +116,7 @@ void ArraysAdvancedApp_OnInit(ArraysAdvancedApp* self)
     CS2SX_LINE(36);
     int* nums = (int*)CS2SX_ArrFromInit((int[]){ 3, 1, 2 }, 3, sizeof(int));
     CS2SX_LINE(37);
-    CS2SX_ARR_LOCAL(int, _pa_1, 2, 7, 8);
+    int* _pa_1 = (int*)CS2SX_ArrFromInit((int[]){ 7, 8 }, 2, sizeof(int));
     char* _sb1 = _cs2sx_next_buf();
     _sb1 = CS2SX_Format(_sb1, "%d %d", Board_Count(nums), Board_Count(_pa_1));
     const char* _ps_2 = _sb1;

@@ -762,7 +762,7 @@ void CS2SX_Task_intArr_SetResult(CS2SX_Task_intArr* self, int* v)
 {
     CS2SX_TRACE("CS2SX_Task_intArr.SetResult", "Program.cs");
     CS2SX_LINE(8);
-    self->f_Value = v;
+    CS2SX_COLL_STORE(CS2SX_Arr, self->f_Value, v);
     CS2SX_LINE(8);
     CS2SX_Task_Finish((CS2SX_Task*)self);
 }
@@ -773,7 +773,7 @@ CS2SX_Task_intArr* CS2SX_Task_intArr_From(int* v)
     CS2SX_LINE(8);
     CS2SX_Task_intArr* t = CS2SX_Task_intArr_New();
     CS2SX_LINE(8);
-    t->f_Value = v;
+    CS2SX_COLL_STORE(CS2SX_Arr, t->f_Value, v);
     CS2SX_LINE(8);
     t->base.f_IsCompleted = 1;
     CS2SX_LINE(8);
@@ -2513,7 +2513,10 @@ void Script_Async_cs2sx_run(Script_Async* self)
     printf("%s\n", _ps_4 ? _ps_4 : "");
     {
         CS2SX_LINE(107);
-        CS2SX_ARR_LOCAL(CS2SX_Task_int*, _pa_5, 3, AsyncMoreApp_Value(1), AsyncMoreApp_Value(2), AsyncMoreApp_Value(3));
+        CS2SX_Task_int** _pa_5 = (CS2SX_Task_int**)CS2SX_ArrNewOwn(3, sizeof(CS2SX_Task_int*), (CS2SX_ArrKeepFn)CS2SX_Task_Retain, (void (*)(void*))CS2SX_Task_Free);
+        _pa_5[0] = (CS2SX_Task_int*)CS2SX_ArrKeep(_pa_5, (void*)(AsyncMoreApp_Value(1)));
+        _pa_5[1] = (CS2SX_Task_int*)CS2SX_ArrKeep(_pa_5, (void*)(AsyncMoreApp_Value(2)));
+        _pa_5[2] = (CS2SX_Task_int*)CS2SX_ArrKeep(_pa_5, (void*)(AsyncMoreApp_Value(3)));
         CS2SX_ARC_STORE(CS2SX_Task, self->f_cs2sx_a7, CS2SX_RETAIN(CS2SX_Task, CS2SX_WhenAll_int_Of(_pa_5)));
         CS2SX_LINE(107);
         if (!CS2SX_NN(self->f_cs2sx_a7)->base.f_IsCompleted)
@@ -2524,7 +2527,7 @@ void Script_Async_cs2sx_run(Script_Async* self)
             self->f_cs2sx_state = 7; return; _cs2sx_r7_0: self->f_cs2sx_state = 0;
         }
         CS2SX_LINE(107);
-        self->f_all = CS2SX_Task_intArr_get_Result(CS2SX_NN(self->f_cs2sx_a7));
+        CS2SX_COLL_STORE(CS2SX_Arr, self->f_all, CS2SX_Task_intArr_get_Result(CS2SX_NN(self->f_cs2sx_a7)));
     }
     CS2SX_LINE(108);
     char* _sb2 = _cs2sx_next_buf();

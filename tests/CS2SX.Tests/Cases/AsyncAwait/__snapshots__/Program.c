@@ -1187,7 +1187,9 @@ void AsyncAwaitApp_OnInit(AsyncAwaitApp* self)
     CS2SX_LINE(110);
     CS2SX_ARC_STORE(CS2SX_Task, self->f_outer, CS2SX_RETAIN(CS2SX_Task, AsyncAwaitApp_Outer(self)));
     CS2SX_LINE(111);
-    CS2SX_ARR_LOCAL(CS2SX_Task*, _pa_1, 2, self->f_seq, (CS2SX_Task*)self->f_sum);
+    CS2SX_Task** _pa_1 = (CS2SX_Task**)CS2SX_ArrNewOwn(2, sizeof(CS2SX_Task*), (CS2SX_ArrKeepFn)CS2SX_Task_Retain, (void (*)(void*))CS2SX_Task_Free);
+    _pa_1[0] = (CS2SX_Task*)CS2SX_ArrKeep(_pa_1, (void*)(self->f_seq));
+    _pa_1[1] = (CS2SX_Task*)CS2SX_ArrKeep(_pa_1, (void*)((CS2SX_Task*)self->f_sum));
     CS2SX_ARC_STORE(CS2SX_Task, self->f_all, CS2SX_RETAIN(CS2SX_Task, CS2SX_Task_WhenAll(_pa_1)));
     CS2SX_LINE(112);
     AsyncAwaitApp_Fire(self);
